@@ -24,6 +24,8 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 @RequiredArgsConstructor
 public class EstimateFileStorage {
 
+    // 키 모양({폴더}{UUID}.{확장자})은 요청 검사(@StorageKey)도 함께 쓴다
+    public static final String FOLDER = "estimates/";
     private static final String OWNER = "owner";
     private static final Duration URL_TTL = Duration.ofMinutes(5);
 
@@ -36,7 +38,7 @@ public class EstimateFileStorage {
 
     /** 올린 파일의 키(예: estimates/{UUID}.pdf)를 돌려준다 */
     public String upload(byte[] content, AttachmentType type, Long ownerId) {
-        String key = "estimates/" + UUID.randomUUID() + "." + type.getExtension();
+        String key = FOLDER + UUID.randomUUID() + "." + type.getExtension();
         PutObjectRequest request = PutObjectRequest.builder()
             .bucket(properties.bucket())
             .key(key)

@@ -1,5 +1,8 @@
 package com.swkitchen.estimate.dto;
 
+import static com.swkitchen.common.validation.StorageKey.Kind.ESTIMATE_FILE;
+
+import com.swkitchen.common.validation.StorageKey;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
 import com.swkitchen.estimate.domain.Estimate;
@@ -33,8 +36,6 @@ import java.util.List;
 
 public class EstimateDto {
 
-    private static final String FILE_KEY = "^estimates/[0-9a-f-]{36}\\.(jpg|png|webp|pdf)$";
-    private static final String FILE_KEY_MESSAGE = "첨부 파일 키 형식이 맞지 않습니다.";
 
     // ── API 요청·응답 (Request / Response) ──
 
@@ -67,7 +68,7 @@ public class EstimateDto {
             @Size(max = 50, message = "연락 가능한 시간은 50자 이하입니다.") String contactTime,
             @NotNull(message = "주문제작품 안내에 동의해 주세요.") @AssertTrue(message = "주문제작품 안내에 동의해 주세요.") Boolean customAgreement,
             @Size(max = 10, message = "첨부는 10개까지입니다.")
-            List<@NotNull(message = FILE_KEY_MESSAGE) @Valid FileRequest> files) {
+            List<@NotNull(message = StorageKey.ATTACHMENT_MESSAGE) @Valid FileRequest> files) {
 
         public RequestSheet toSheet(LocalDateTime agreedAt) {
             return RequestSheet.of(
@@ -122,7 +123,7 @@ public class EstimateDto {
             @NotBlank(message = "요구사항을 입력해 주세요.") @Size(max = 2000, message = "요구사항은 2,000자 이하입니다.") String requirement,
             @Size(max = 50, message = "연락 가능한 시간은 50자 이하입니다.") String contactTime,
             @Size(max = 10, message = "첨부는 10개까지입니다.")
-            List<@NotNull(message = FILE_KEY_MESSAGE) @Valid FileRequest> files) {
+            List<@NotNull(message = StorageKey.ATTACHMENT_MESSAGE) @Valid FileRequest> files) {
 
         public RequestSheet toSheet(LocalDateTime agreedAt) {
             return RequestSheet.of(
@@ -198,7 +199,7 @@ public class EstimateDto {
     }
 
     public record FileRequest(
-            @NotNull(message = FILE_KEY_MESSAGE) @Pattern(regexp = FILE_KEY, message = FILE_KEY_MESSAGE) String key,
+            @NotNull(message = StorageKey.ATTACHMENT_MESSAGE) @StorageKey(ESTIMATE_FILE) String key,
             @NotBlank(message = "파일 이름이 비었습니다.") @Size(max = 100, message = "파일 이름은 100자 이하입니다.") String originalName) {
     }
 
