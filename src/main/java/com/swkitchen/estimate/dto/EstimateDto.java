@@ -335,6 +335,33 @@ public class EstimateDto {
     public record StaffChangeRequest(@NotNull(message = "담당자를 골라 주세요.") Long staffId) {
     }
 
+    // 재고를 못 줄일 때 그 옵션을 잡아 둔 견적. 남이 맡은 견적은 고객을 알 수 있는 값(가게 이름·지역·요청일)을 뺀다
+    public record ReservationResponse(
+            Long estimateRequestId,
+            String staffName,
+            int quantity,
+            boolean editable,
+            String storeName,
+            String regionSido,
+            String regionSigungu,
+            LocalDateTime createdAt) {
+
+        public static ReservationResponse of(ReservationRow row, boolean editable) {
+            if (!editable) {
+                return new ReservationResponse(row.estimateRequestId(), row.staffName(), row.quantity(), false, null, null, null, null);
+            }
+            return new ReservationResponse(
+                row.estimateRequestId(),
+                row.staffName(),
+                row.quantity(),
+                true,
+                row.storeName(),
+                row.regionSido(),
+                row.regionSigungu(),
+                row.createdAt());
+        }
+    }
+
     public record CountResponse(long count) {
     }
 
@@ -586,6 +613,17 @@ public class EstimateDto {
     // ── 저장소 → 서비스 (조회 결과) ──
 
     public record RequestWithRevisedAt(EstimateRequest request, LocalDateTime revisedAt) {
+    }
+
+    public record ReservationRow(
+            Long estimateRequestId,
+            Long staffId,
+            String staffName,
+            int quantity,
+            String storeName,
+            String regionSido,
+            String regionSigungu,
+            LocalDateTime createdAt) {
     }
 
     public record AdminRow(

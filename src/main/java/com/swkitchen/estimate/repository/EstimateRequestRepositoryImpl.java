@@ -1,6 +1,7 @@
 package com.swkitchen.estimate.repository;
 
 import static com.swkitchen.estimate.domain.QEstimate.estimate;
+import static com.swkitchen.estimate.domain.QEstimateItem.estimateItem;
 import static com.swkitchen.estimate.domain.QEstimateRequest.estimateRequest;
 
 import com.querydsl.core.types.OrderSpecifier;
@@ -163,5 +164,35 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
             .execute();
         em.clear();
         return updated;
+    }
+
+    @Override
+    public List<EstimateDto.ReservationRow> findReservations(Long optionId) {
+        return queryFactory
+            .select(Projections.constructor(
+                EstimateDto.ReservationRow.class,
+                estimateRequest.id,
+                STAFF.id,
+                STAFF.name,
+                estimateItem.quantity.sumAggregate(),
+                estimateRequest.sheet.storeName,
+                estimateRequest.sheet.regionSido,
+                estimateRequest.sheet.regionSigungu,
+                estimateRequest.createdAt))
+            .from(estimateItem)
+            .join(estimateItem.estimate, estimate)
+            .join(estimate.estimateRequest, estimateRequest)
+            .join(estimateRequest.staff, STAFF)
+            .where(estimateItem.productOption.id.eq(optionId), estimateRequest.status.eq(EstimateStatus.QUOTED))
+            .groupBy(
+                estimateRequest.id,
+                STAFF.id,
+                STAFF.name,
+                estimateRequest.sheet.storeName,
+                estimateRequest.sheet.regionSido,
+                estimateRequest.sheet.regionSigungu,
+                estimateRequest.createdAt)
+            .orderBy(estimateRequest.createdAt.asc(), estimateRequest.id.asc())
+            .fetch();
     }
 }

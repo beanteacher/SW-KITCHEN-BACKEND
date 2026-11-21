@@ -256,6 +256,16 @@ public class EstimateService {
         return adminResponse(estimateRequest);
     }
 
+    // 내가 맡았거나 관리자면 견적서를 고치러 갈 수 있다
+    @Transactional(readOnly = true)
+    public List<EstimateDto.ReservationResponse> findReservations(Long staffId, Long optionId) {
+        boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
+
+        return requestRepository.findReservations(optionId).stream()
+            .map(row -> EstimateDto.ReservationResponse.of(row, admin || row.staffId().equals(staffId)))
+            .toList();
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<EstimateDto.AdminSummaryResponse> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
         return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));

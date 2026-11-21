@@ -282,6 +282,42 @@ class EstimateCompleteControllerTest {
         assertThat(reservedQty(workTable)).isZero();
     }
 
+    @Test
+    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다")
+    void reservations() throws Exception {
+        complete(x, null, """
+            [ { "productOptionId": %d, "quantity": 1 }, { "productOptionId": %d, "quantity": 1 } ]
+            """.formatted(workTable.getId(), workTable.getId())).andExpect(status().isOk());
+        EstimateRequest ysRequest = requestRepository.save(EstimateRequest.create(accountRepository.getReferenceById(kim.getId()), sheet()));
+        em.flush();
+        mvc.perform(post("/api/v1/admin/estimate/{id}/assign", ysRequest.getId()).cookie(accessToken(y)));
+        em.clear();
+        mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", ysRequest.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId())))
+                .cookie(accessToken(y)))
+            .andExpect(status().isOk());
+        Account admin = accountRepository.save(Account.create("admin01", "hash", "관리자", Role.ADMIN));
+        em.flush();
+        em.clear();
+
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(2))
+            .andExpect(jsonPath("$.data[0].estimateRequestId").value(request.getId()))
+            .andExpect(jsonPath("$.data[0].quantity").value(2))
+            .andExpect(jsonPath("$.data[0].editable").value(true))
+            .andExpect(jsonPath("$.data[0].storeName").value("한끼식당 광주점"))
+            .andExpect(jsonPath("$.data[1].staffName").value("최담당"))
+            .andExpect(jsonPath("$.data[1].editable").value(false))
+            .andExpect(jsonPath("$.data[1].storeName").doesNotExist())
+            .andExpect(jsonPath("$.data[1].createdAt").doesNotExist());
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(admin)))
+            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)));
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
+            .andExpect(status().isForbidden());
+    }
+
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
     private ResultActions complete(Account account, String basedOn, String items) throws Exception {
         em.flush();
