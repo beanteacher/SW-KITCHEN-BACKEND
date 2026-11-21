@@ -1,4 +1,4 @@
-package com.swkitchen.common.time;
+package com.swkitchen.common.config;
 
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonParser;
@@ -21,24 +21,24 @@ import org.springframework.context.annotation.Configuration;
  * API 로 주고받을 때만 +09:00 을 붙여 어느 나라 브라우저에서도 같은 순간으로 읽히게 한다
  */
 @Configuration
-public class KoreaTime {
+public class KoreaTimeZoneConfig {
 
     public static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     // LocalDateTime.now()·@CreationTimestamp 가 서버 시간대(UTC 일 수 있다)가 아니라 한국 시각이 되게 켜질 때 한 번 정한다
-    public static void useAsDefault() {
+    public static void setJvmDefaultZone() {
         TimeZone.setDefault(TimeZone.getTimeZone(ZONE));
     }
 
     @Bean
-    public Jackson2ObjectMapperBuilderCustomizer koreaLocalDateTime() {
+    public Jackson2ObjectMapperBuilderCustomizer addKoreaOffsetToLocalDateTime() {
         return builder -> builder
-            .serializerByType(LocalDateTime.class, new Writer())
-            .deserializerByType(LocalDateTime.class, new Reader());
+            .serializerByType(LocalDateTime.class, new OffsetWriter())
+            .deserializerByType(LocalDateTime.class, new OffsetReader());
     }
 
     // 2026-11-24T18:00 → "2026-11-24T18:00:00+09:00" (시각은 그대로, 시간대 표시만 붙인다)
-    static class Writer extends JsonSerializer<LocalDateTime> {
+    static class OffsetWriter extends JsonSerializer<LocalDateTime> {
 
         @Override
         public void serialize(LocalDateTime value, JsonGenerator generator, SerializerProvider serializers) throws IOException {
@@ -47,7 +47,7 @@ public class KoreaTime {
     }
 
     // 시간대가 붙어 오면 한국 시각으로 옮기고, 없으면 한국 시각으로 본다
-    static class Reader extends JsonDeserializer<LocalDateTime> {
+    static class OffsetReader extends JsonDeserializer<LocalDateTime> {
 
         @Override
         public LocalDateTime deserialize(JsonParser parser, DeserializationContext context) throws IOException {

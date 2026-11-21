@@ -1,4 +1,4 @@
-package com.swkitchen.common.time;
+package com.swkitchen.common.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
-class KoreaTimeTest {
+class KoreaTimeZoneConfigTest {
 
     record Body(LocalDateTime at) {
     }
@@ -34,7 +34,7 @@ class KoreaTimeTest {
 
     private static ObjectMapper mapper() {
         Jackson2ObjectMapperBuilder builder = new Jackson2ObjectMapperBuilder();
-        new KoreaTime().koreaLocalDateTime().customize(builder);
+        new KoreaTimeZoneConfig().addKoreaOffsetToLocalDateTime().customize(builder);
         return builder.build();
     }
 }

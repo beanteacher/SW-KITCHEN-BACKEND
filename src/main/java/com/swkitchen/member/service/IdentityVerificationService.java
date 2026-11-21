@@ -1,12 +1,12 @@
 package com.swkitchen.member.service;
 
+import com.swkitchen.common.config.KoreaTimeZoneConfig;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.common.identity.IdentityVerifier;
 import com.swkitchen.common.identity.VerifiedPerson;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.common.security.SealedCookieCodec;
-import com.swkitchen.common.time.KoreaTime;
 import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.UsedIdentityVerification;
@@ -93,6 +93,6 @@ public class IdentityVerificationService {
     }
 
     private static int ageOf(LocalDate birthDate) {
-        return Period.between(birthDate, LocalDate.now(KoreaTime.ZONE)).getYears();
+        return Period.between(birthDate, LocalDate.now(KoreaTimeZoneConfig.ZONE)).getYears();
     }
 }
