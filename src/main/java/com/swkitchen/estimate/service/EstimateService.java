@@ -239,6 +239,23 @@ public class EstimateService {
         return adminResponse(estimateRequest);
     }
 
+    // 맡은 견적만 바꾼다. 견적 요청은 아직 아무도 맡지 않았고, 주문 완료·취소는 끝난 견적이다
+    public EstimateDto.AdminResponse changeStaff(Long id, EstimateDto.StaffChangeRequest request) {
+        EstimateRequest estimateRequest = requestRepository.findWithLockById(id)
+            .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        if (estimateRequest.getStatus() != EstimateStatus.ASSIGNED && estimateRequest.getStatus() != EstimateStatus.QUOTED) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
+        Account staff = accountRepository.findById(request.staffId())
+            .filter(account -> account.getRole() != Role.CUSTOMER && !account.isSuspended())
+            .orElseThrow(() -> new AppException(ErrorCode.STAFF_NOT_FOUND));
+
+        estimateRequest.changeStaff(staff);
+        requestRepository.flush();
+
+        return adminResponse(estimateRequest);
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<EstimateDto.AdminSummaryResponse> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
         return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));

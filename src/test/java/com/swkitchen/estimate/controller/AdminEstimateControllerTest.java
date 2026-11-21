@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,6 +36,7 @@ import com.swkitchen.estimate.repository.EstimateRequestFileRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.AccountIdentity;
+import com.swkitchen.member.domain.AccountStatus;
 import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
@@ -60,6 +62,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -408,6 +411,39 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("관리자가 담당자를 X 에서 Y 로 바꾸면 Y 의 목록에 나오고 X 의 목록에서 빠진다")
+    void changeStaff() throws Exception {
+        changeStaff(xs, admin, y.getId())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.staffName").value("최담당"));
+
+        search(y, "status=ASSIGNED")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue(), ys.getId().intValue())));
+        search(x, "status=ASSIGNED")
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @Test
+    @DisplayName("담당자 바꾸기: 담당자는 403, 견적 요청·취소는 409, 고객·정지 계정으로는 404 STAFF_NOT_FOUND 다")
+    void changeStaffNotAllowed() throws Exception {
+        Account suspended = accountRepository.save(Account.create("staff03", "hash", "정지담당", Role.STAFF));
+        suspended.changeStatus(AccountStatus.SUSPENDED);
+        em.flush();
+
+        changeStaff(xs, x, y.getId())
+            .andExpect(status().isForbidden());
+        changeStaff(older, admin, y.getId())
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        changeStaff(xs, admin, kim.getId())
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("STAFF_NOT_FOUND"));
+        changeStaff(xs, admin, suspended.getId())
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("STAFF_NOT_FOUND"));
+    }
+
+    @Test
     @DisplayName("메뉴의 견적 요청 개수는 아무도 맡지 않은 견적 수다")
     void requestedCount() throws Exception {
         mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(y)))
@@ -441,6 +477,13 @@ class AdminEstimateControllerTest {
 
     private ResultActions assign(EstimateRequest request, Account account) throws Exception {
         return mvc.perform(post("/api/v1/admin/estimate/{id}/assign", request.getId()).cookie(accessToken(account)));
+    }
+
+    private ResultActions changeStaff(EstimateRequest request, Account account, Long staffId) throws Exception {
+        return mvc.perform(patch("/api/v1/admin/estimate/{id}/staff", request.getId())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"staffId\": %d}".formatted(staffId))
+            .cookie(accessToken(account)));
     }
 
     private ResultActions all(String query) throws Exception {

@@ -82,6 +82,11 @@ public class EstimateRequest {
         return request;
     }
 
+    // 담당자만 바꾼다. 견적서의 수정일·완료한 사람은 그대로다
+    public void changeStaff(Account staff) {
+        this.staff = staff;
+    }
+
     public void quote() {
         this.status = EstimateStatus.QUOTED;
     }

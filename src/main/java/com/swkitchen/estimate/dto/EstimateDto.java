@@ -332,6 +332,9 @@ public class EstimateDto {
         }
     }
 
+    public record StaffChangeRequest(@NotNull(message = "담당자를 골라 주세요.") Long staffId) {
+    }
+
     public record CountResponse(long count) {
     }
 

@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -120,5 +121,15 @@ public class AdminEstimateController {
             .location(url)
             .cacheControl(CacheControl.noStore())
             .build();
+    }
+
+    // 관리자만 쓴다 (SecurityConfig)
+    @PatchMapping("/{id}/staff")
+    public ResponseEntity<ApiResponse<EstimateDto.AdminResponse>> changeStaff(
+            @PathVariable Long id,
+            @Valid @RequestBody EstimateDto.StaffChangeRequest request) {
+        EstimateDto.AdminResponse changed = estimateService.changeStaff(id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(changed));
     }
 }
