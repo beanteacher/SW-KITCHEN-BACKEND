@@ -48,4 +48,8 @@ public class EstimateRequestFile {
         request.addFile(file);
         return file;
     }
+
+    public void changeSortOrder(int sortOrder) {
+        this.sortOrder = sortOrder;
+    }
 }

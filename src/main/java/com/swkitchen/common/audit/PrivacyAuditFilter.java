@@ -18,7 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @RequiredArgsConstructor
 public class PrivacyAuditFilter extends OncePerRequestFilter {
 
-    private static final List<String> AUDITED_PATHS = List.of("/api/v1/admin/member");
+    private static final List<String> AUDITED_PATHS = List.of("/api/v1/admin/member", "/api/v1/admin/estimate");
 
     private final PrivacyAuditLogger auditLogger;
 

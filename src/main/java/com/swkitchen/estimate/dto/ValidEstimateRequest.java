@@ -13,7 +13,7 @@ import java.lang.annotation.Target;
 /** 견적 요청에서 여러 칸을 함께 봐야 하는 검사. 철거 여부는 리모델링일 때만 받는다 (화면은 신규 창업이면 칸을 숨긴다) */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@Constraint(validatedBy = ValidEstimateRequest.Validator.class)
+@Constraint(validatedBy = {ValidEstimateRequest.CreateValidator.class, ValidEstimateRequest.UpdateValidator.class})
 @interface ValidEstimateRequest {
 
     String message() default "";
@@ -22,11 +22,27 @@ import java.lang.annotation.Target;
 
     Class<? extends Payload>[] payload() default {};
 
-    class Validator implements ConstraintValidator<ValidEstimateRequest, EstimateDto.CreateRequest> {
+    class CreateValidator implements ConstraintValidator<ValidEstimateRequest, EstimateDto.CreateRequest> {
 
         @Override
         public boolean isValid(EstimateDto.CreateRequest request, ConstraintValidatorContext context) {
-            if (request.needsDemolition() == null || request.storeState() == StoreState.OPERATING) {
+            return DemolitionRule.isValid(request.storeState(), request.needsDemolition(), context);
+        }
+    }
+
+    class UpdateValidator implements ConstraintValidator<ValidEstimateRequest, EstimateDto.UpdateRequest> {
+
+        @Override
+        public boolean isValid(EstimateDto.UpdateRequest request, ConstraintValidatorContext context) {
+            return DemolitionRule.isValid(request.storeState(), request.needsDemolition(), context);
+        }
+    }
+
+    // 요청·요청서 수정이 같은 검사를 쓴다
+    final class DemolitionRule {
+
+        static boolean isValid(StoreState storeState, Boolean needsDemolition, ConstraintValidatorContext context) {
+            if (needsDemolition == null || storeState == StoreState.OPERATING) {
                 return true;
             }
             context.disableDefaultConstraintViolation();

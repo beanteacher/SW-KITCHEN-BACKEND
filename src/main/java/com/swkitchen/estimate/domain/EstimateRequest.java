@@ -14,6 +14,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.Version;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,12 +69,27 @@ public class EstimateRequest {
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 
+    // 요청서 수정 화면을 연 사이 다른 곳에서 먼저 고쳤으면 저장을 거부한다
+    @Version
+    @Column(nullable = false)
+    private int version;
+
     public static EstimateRequest create(Account customer, RequestSheet sheet) {
         EstimateRequest request = new EstimateRequest();
         request.customer = customer;
         request.sheet = sheet;
         request.status = EstimateStatus.REQUESTED;
         return request;
+    }
+
+    // 맡은 뒤에 취소해도 누가 맡았는지 남긴다
+    public void cancel(LocalDateTime canceledAt) {
+        this.status = EstimateStatus.CANCELED;
+        this.canceledAt = canceledAt;
+    }
+
+    public void changeSheet(RequestSheet sheet) {
+        this.sheet = sheet;
     }
 
     public List<EstimateRequestFile> getFiles() {
@@ -83,5 +99,9 @@ public class EstimateRequest {
     // EstimateRequestFile.create 만 부른다
     void addFile(EstimateRequestFile file) {
         files.add(file);
+    }
+
+    public void removeFile(EstimateRequestFile file) {
+        files.remove(file);
     }
 }

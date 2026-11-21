@@ -1,15 +1,20 @@
 package com.swkitchen.common.storage;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
  * 견적 요청 첨부를 S3 의 estimates/ 아래에 올린다. 공개 주소가 없고, 볼 때마다 서버가 권한을 보고 짧은 주소를 준다.
@@ -20,8 +25,10 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 public class EstimateFileStorage {
 
     private static final String OWNER = "owner";
+    private static final Duration URL_TTL = Duration.ofMinutes(5);
 
     private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
     private final StorageProperties properties;
 
     public record StoredFile(long sizeBytes, Long ownerId) {
@@ -51,5 +58,27 @@ public class EstimateFileStorage {
         } catch (NoSuchKeyException e) {
             return Optional.empty();
         }
+    }
+
+    public void delete(String key) {
+        s3Client.deleteObject(request -> request
+            .bucket(properties.bucket())
+            .key(key));
+    }
+
+    /** 5분 동안만 열리는 주소. 브라우저가 올린 때의 파일 이름으로 보여주고 저장하게 한다 */
+    public URI presignedUrl(String key, String originalName) {
+        String disposition = ContentDisposition.inline()
+            .filename(originalName, StandardCharsets.UTF_8)
+            .build()
+            .toString();
+        return URI.create(s3Presigner.presignGetObject(request -> request
+                .signatureDuration(URL_TTL)
+                .getObjectRequest(object -> object
+                    .bucket(properties.bucket())
+                    .key(key)
+                    .responseContentDisposition(disposition)))
+            .url()
+            .toString());
     }
 }

@@ -1,0 +1,130 @@
+package com.swkitchen.estimate.repository;
+
+import static com.swkitchen.estimate.domain.QEstimate.estimate;
+import static com.swkitchen.estimate.domain.QEstimateRequest.estimateRequest;
+
+import com.querydsl.core.types.OrderSpecifier;
+import com.querydsl.core.types.dsl.BooleanExpression;
+import com.swkitchen.common.repository.LikePattern;
+import com.swkitchen.estimate.domain.EstimateStatus;
+import com.swkitchen.member.domain.QAccount;
+import com.querydsl.core.types.Projections;
+import com.querydsl.jpa.impl.JPAQueryFactory;
+import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.dto.EstimateDto;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+
+@RequiredArgsConstructor
+public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryCustom {
+
+    private final JPAQueryFactory queryFactory;
+    private final EntityManager em;
+
+    // 견적 수정일은 견적서에 있어 견적서가 없는 요청도 나오게 바깥 조인한다
+    @Override
+    public Page<EstimateDto.RequestWithRevisedAt> findCustomerPage(Long customerId, Pageable pageable) {
+        List<EstimateDto.RequestWithRevisedAt> rows = queryFactory
+            .select(Projections.constructor(EstimateDto.RequestWithRevisedAt.class, estimateRequest, estimate.revisedAt))
+            .from(estimateRequest)
+            .leftJoin(estimate).on(estimate.estimateRequest.eq(estimateRequest))
+            .where(estimateRequest.customer.id.eq(customerId))
+            .orderBy(estimateRequest.createdAt.desc(), estimateRequest.id.desc())
+            .offset(pageable.getOffset())
+            .limit(pageable.getPageSize())
+            .fetch();
+        Long total = queryFactory
+            .select(estimateRequest.count())
+            .from(estimateRequest)
+            .where(estimateRequest.customer.id.eq(customerId))
+            .fetchOne();
+
+        return new PageImpl<>(rows, pageable, total);
+    }
+
+    // 첨부만 바뀌어도 요청서가 바뀐 것이라 번호를 바로 올린다. 요청서 칸이 그대로면 JPA 가 올리지 않고, 저장이 끝날 때 올리면 응답에 옛 번호가 나간다
+    @Override
+    public void increaseVersion(EstimateRequest request) {
+        em.lock(request, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+    }
+
+    @Override
+    public Page<EstimateDto.AdminRow> searchAdmin(EstimateDto.AdminSearchRequest request, Long staffId, Pageable pageable) {
+        QAccount customer = new QAccount("customer");
+        QAccount staff = new QAccount("staff");
+        BooleanExpression[] conditions = {
+            estimateRequest.status.eq(request.status()),
+            assignedTo(request.status(), staffId),
+            customerOrStoreNameMatches(customer, request.keyword()),
+            regionEq(request.regionSido(), request.regionSigungu())
+        };
+
+        List<EstimateDto.AdminRow> rows = queryFactory
+            .select(Projections.constructor(
+                EstimateDto.AdminRow.class,
+                estimateRequest,
+                customer.name,
+                staff.name,
+                estimate.quotedAt,
+                estimate.revisedAt,
+                estimate.totalAmount))
+            .from(estimateRequest)
+            .join(estimateRequest.customer, customer)
+            .leftJoin(estimateRequest.staff, staff)
+            .leftJoin(estimate).on(estimate.estimateRequest.eq(estimateRequest))
+            .where(conditions)
+            .orderBy(orderOf(request.orderBy()))
+            .offset(pageable.getOffset())
+            .limit(pageable.getPageSize())
+            .fetch();
+        Long total = queryFactory
+            .select(estimateRequest.count())
+            .from(estimateRequest)
+            .join(estimateRequest.customer, customer)
+            .where(conditions)
+            .fetchOne();
+
+        return new PageImpl<>(rows, pageable, total);
+    }
+
+    // 견적 요청은 아직 아무도 맡지 않아 모든 직원에게 보인다
+    private static BooleanExpression assignedTo(EstimateStatus status, Long staffId) {
+        if (staffId == null || status == EstimateStatus.REQUESTED) {
+            return null;
+        }
+        return estimateRequest.staff.id.eq(staffId);
+    }
+
+    private static BooleanExpression customerOrStoreNameMatches(QAccount customer, String keyword) {
+        if (keyword == null) {
+            return null;
+        }
+        String pattern = LikePattern.contains(keyword);
+        return customer.name.like(pattern, LikePattern.ESCAPE)
+            .or(estimateRequest.sheet.storeName.like(pattern, LikePattern.ESCAPE));
+    }
+
+    private static BooleanExpression regionEq(String sido, String sigungu) {
+        BooleanExpression sidoEq = sido == null ? null : estimateRequest.sheet.regionSido.eq(sido);
+        BooleanExpression sigunguEq = sigungu == null ? null : estimateRequest.sheet.regionSigungu.eq(sigungu);
+        if (sidoEq == null) {
+            return sigunguEq;
+        }
+        return sigunguEq == null ? sidoEq : sidoEq.and(sigunguEq);
+    }
+
+    // 같은 값이면 먼저 요청한 순. 오픈 예정일이 없는 요청은 맨 뒤에 둔다
+    private static OrderSpecifier<?>[] orderOf(EstimateDto.AdminOrderBy orderBy) {
+        OrderSpecifier<?> oldest = estimateRequest.createdAt.asc();
+        return switch (orderBy) {
+            case CREATED_ASC -> new OrderSpecifier<?>[] {oldest, estimateRequest.id.asc()};
+            case CREATED_DESC -> new OrderSpecifier<?>[] {estimateRequest.createdAt.desc(), estimateRequest.id.desc()};
+            case OPEN_DATE_ASC -> new OrderSpecifier<?>[] {estimateRequest.sheet.openDate.asc().nullsLast(), oldest, estimateRequest.id.asc()};
+        };
+    }
+}

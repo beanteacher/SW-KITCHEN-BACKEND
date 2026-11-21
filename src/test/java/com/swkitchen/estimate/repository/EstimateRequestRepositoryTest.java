@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.swkitchen.RepositoryTest;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
+import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.EstimateRequestFile;
 import com.swkitchen.estimate.domain.EstimateStatus;
@@ -14,6 +15,7 @@ import com.swkitchen.estimate.domain.KitchenSpec;
 import com.swkitchen.estimate.domain.PowerType;
 import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.estimate.domain.StoreState;
+import com.swkitchen.estimate.dto.EstimateDto;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
@@ -25,6 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @RepositoryTest
@@ -35,6 +39,9 @@ class EstimateRequestRepositoryTest {
 
     @Autowired
     EstimateRequestFileRepository fileRepository;
+
+    @Autowired
+    EstimateRepository estimateRepository;
 
     @Autowired
     AccountRepository accountRepository;
@@ -102,6 +109,35 @@ class EstimateRequestRepositoryTest {
     void demolitionOnlyForRemodel() {
         assertThatThrownBy(() -> requestRepository.saveAndFlush(EstimateRequest.create(customer, sheet(StoreState.NEW, "1", true))))
             .hasMessageContaining("ck_estimate_request_demolition");
+    }
+
+    @Test
+    @DisplayName("고객 목록은 자기 견적만 최신 요청순으로 읽고, 견적서가 있으면 수정일을 붙인다")
+    void findCustomerPage() {
+        Account other = accountRepository.saveAndFlush(Account.create("leesikdang", "hash", "이식당", Role.CUSTOMER));
+        Account staff = accountRepository.saveAndFlush(Account.create("staff01", "hash", "박담당", Role.STAFF));
+        EstimateRequest first = requestRepository.saveAndFlush(EstimateRequest.create(customer, sheet(StoreState.NEW, "1", null)));
+        EstimateRequest second = requestRepository.saveAndFlush(EstimateRequest.create(customer, sheet(StoreState.NEW, "2", null)));
+        requestRepository.saveAndFlush(EstimateRequest.create(other, sheet(StoreState.NEW, "1", null)));
+        Estimate estimate = estimateRepository.saveAndFlush(Estimate.create(
+            first,
+            first.getSheet().getKitchen(),
+            first.getSheet().getAddress(),
+            null,
+            null,
+            0,
+            staff,
+            LocalDateTime.of(2026, 11, 24, 18, 0)));
+        // 다시 완료하는 기능이 아직 없어 수정일을 직접 넣는다
+        jdbc.update("UPDATE estimate SET revised_at = '2026-11-25 11:00:00' WHERE id = ?", estimate.getId());
+        em.clear();
+
+        Page<EstimateDto.RequestWithRevisedAt> page = requestRepository.findCustomerPage(customer.getId(), PageRequest.of(0, 20));
+
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).extracting(row -> row.request().getId()).containsExactly(second.getId(), first.getId());
+        assertThat(page.getContent()).extracting(EstimateDto.RequestWithRevisedAt::revisedAt)
+            .containsExactly(null, LocalDateTime.of(2026, 11, 25, 11, 0));
     }
 
     static RequestSheet sheet(StoreState storeState, String floor, Boolean needsDemolition) {
