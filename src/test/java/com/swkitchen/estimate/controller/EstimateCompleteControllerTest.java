@@ -192,8 +192,9 @@ class EstimateCompleteControllerTest {
         assertThat(reservedQty(workTable)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_item", Integer.class)).isEqualTo(2);
 
-        // 다음 화면은 이번 수정일로 연다. 같은 값을 보내면 다시 완료된다
+        // 다음 화면은 이번 수정일로 연다. 같은 값을 보내면 다시 완료된다. 응답 시각에는 +09:00 이 붙어 있다
         String revisedAt = JsonPath.read(second, "$.data.estimate.revisedAt");
+        assertThat(revisedAt).endsWith("+09:00");
         complete(x, revisedAt, "[ { \"id\": %d, \"quantity\": 1 } ]".formatted(tableItemId))
             .andExpect(status().isOk());
     }

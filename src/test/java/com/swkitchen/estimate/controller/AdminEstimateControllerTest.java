@@ -216,7 +216,7 @@ class AdminEstimateControllerTest {
 
         search(x, "status=QUOTED")
             .andExpect(jsonPath("$.data.content[0].id").value(xs.getId()))
-            .andExpect(jsonPath("$.data.content[0].quotedAt").value("2026-11-24T18:00:00"))
+            .andExpect(jsonPath("$.data.content[0].quotedAt").value("2026-11-24T18:00:00+09:00"))
             .andExpect(jsonPath("$.data.content[0].revisedAt").doesNotExist())
             .andExpect(jsonPath("$.data.content[0].totalAmount").value(3_000_000));
         search(y, "status=QUOTED")
@@ -331,7 +331,7 @@ class AdminEstimateControllerTest {
 
         detail(xs, x)
             .andExpect(jsonPath("$.data.estimate.totalAmount").value(1_840_000))
-            .andExpect(jsonPath("$.data.estimate.quotedAt").value("2026-11-24T18:00:00"))
+            .andExpect(jsonPath("$.data.estimate.quotedAt").value("2026-11-24T18:00:00+09:00"))
             .andExpect(jsonPath("$.data.estimate.items[0].productOptionId").value(workTable.getId()))
             .andExpect(jsonPath("$.data.estimate.items[0].productCode").value("WSWT-00016-01"))
             .andExpect(jsonPath("$.data.estimate.items[0].unitPrice").value(320_000))

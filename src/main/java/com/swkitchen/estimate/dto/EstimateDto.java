@@ -28,6 +28,8 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 
@@ -35,6 +37,7 @@ public class EstimateDto {
 
     private static final String FILE_KEY = "^estimates/[0-9a-f-]{36}\\.(jpg|png|webp|pdf)$";
     private static final String FILE_KEY_MESSAGE = "첨부 파일 키 형식이 맞지 않습니다.";
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     // ── API 요청·응답 (Request / Response) ──
 
@@ -151,7 +154,7 @@ public class EstimateDto {
     // [견적 완료]. basedOn 은 작성 화면을 열 때 받은 견적서의 수정일(없으면 견적일, 견적서가 없으면 비움)이다
     // 품목 줄 번호는 서버가 품명·규격순으로 매겨 배열 순서는 쓰지 않는다
     public record CompleteRequest(
-            LocalDateTime basedOn,
+            OffsetDateTime basedOn,
             @NotNull(message = "매장 평수를 입력해 주세요.") @DecimalMin(value = "0.1", message = "평수는 0.1~9,999.9평입니다.")
             @DecimalMax(value = "9999.9", message = "평수는 0.1~9,999.9평입니다.")
             @Digits(integer = 4, fraction = 1, message = "평수는 소수 첫째 자리까지입니다.") BigDecimal storeArea,
@@ -214,8 +217,8 @@ public class EstimateDto {
             String regionSido,
             String regionSigungu,
             EstimateStatus status,
-            LocalDateTime createdAt,
-            LocalDateTime revisedAt) {
+            OffsetDateTime createdAt,
+            OffsetDateTime revisedAt) {
 
         public static SummaryResponse from(RequestWithRevisedAt row) {
             EstimateRequest request = row.request();
@@ -228,8 +231,8 @@ public class EstimateDto {
                 sheet.getRegionSido(),
                 sheet.getRegionSigungu(),
                 request.getStatus(),
-                request.getCreatedAt(),
-                row.revisedAt());
+                at(request.getCreatedAt()),
+                at(row.revisedAt()));
         }
     }
 
@@ -303,10 +306,10 @@ public class EstimateDto {
             BigDecimal storeArea,
             BigDecimal kitchenArea,
             LocalDate openDate,
-            LocalDateTime createdAt,
+            OffsetDateTime createdAt,
             String staffName,
-            LocalDateTime quotedAt,
-            LocalDateTime revisedAt,
+            OffsetDateTime quotedAt,
+            OffsetDateTime revisedAt,
             Long totalAmount) {
 
         public static AdminSummaryResponse from(AdminRow row) {
@@ -324,10 +327,10 @@ public class EstimateDto {
                 sheet.getKitchen().getStoreArea(),
                 sheet.getKitchen().getKitchenArea(),
                 sheet.getOpenDate(),
-                request.getCreatedAt(),
+                at(request.getCreatedAt()),
                 row.staffName(),
-                row.quotedAt(),
-                row.revisedAt(),
+                at(row.quotedAt()),
+                at(row.revisedAt()),
                 row.totalAmount());
         }
     }
@@ -344,7 +347,7 @@ public class EstimateDto {
             String storeName,
             String regionSido,
             String regionSigungu,
-            LocalDateTime createdAt) {
+            OffsetDateTime createdAt) {
 
         public static ReservationResponse of(ReservationRow row, boolean editable) {
             if (!editable) {
@@ -358,7 +361,7 @@ public class EstimateDto {
                 row.storeName(),
                 row.regionSido(),
                 row.regionSigungu(),
-                row.createdAt());
+                at(row.createdAt()));
         }
     }
 
@@ -371,7 +374,7 @@ public class EstimateDto {
             Long id,
             EstimateStatus status,
             int version,
-            LocalDateTime createdAt,
+            OffsetDateTime createdAt,
             SheetResponse request,
             EstimateResponse estimate) {
 
@@ -381,7 +384,7 @@ public class EstimateDto {
                 request.getId(),
                 request.getStatus(),
                 request.getVersion(),
-                request.getCreatedAt(),
+                at(request.getCreatedAt()),
                 SheetResponse.from(request),
                 estimateResponse);
         }
@@ -399,8 +402,8 @@ public class EstimateDto {
             String staffComment,
             String staffName,
             long totalAmount,
-            LocalDateTime quotedAt,
-            LocalDateTime revisedAt,
+            OffsetDateTime quotedAt,
+            OffsetDateTime revisedAt,
             boolean hasCustomItem,
             List<ItemResponse> items) {
 
@@ -422,8 +425,8 @@ public class EstimateDto {
                 estimate.getStaffComment(),
                 staffName,
                 estimate.getTotalAmount(),
-                estimate.getQuotedAt(),
-                estimate.getRevisedAt(),
+                at(estimate.getQuotedAt()),
+                at(estimate.getRevisedAt()),
                 hasCustomItem,
                 items);
         }
@@ -463,7 +466,7 @@ public class EstimateDto {
             PowerType powerType,
             String requirement,
             String contactTime,
-            LocalDateTime customAgreedAt,
+            OffsetDateTime customAgreedAt,
             List<FileResponse> files) {
 
         static SheetResponse from(EstimateRequest request) {
@@ -493,7 +496,7 @@ public class EstimateDto {
                 sheet.getKitchen().getPowerType(),
                 sheet.getRequirement(),
                 sheet.getContactTime(),
-                sheet.getCustomAgreedAt(),
+                at(sheet.getCustomAgreedAt()),
                 files);
         }
     }
@@ -503,7 +506,7 @@ public class EstimateDto {
             Long id,
             EstimateStatus status,
             int version,
-            LocalDateTime createdAt,
+            OffsetDateTime createdAt,
             String customerName,
             String customerPhone,
             Long staffId,
@@ -519,7 +522,7 @@ public class EstimateDto {
                 request.getId(),
                 request.getStatus(),
                 request.getVersion(),
-                request.getCreatedAt(),
+                at(request.getCreatedAt()),
                 request.getCustomer().getName(),
                 customerPhone,
                 staffId,
@@ -541,8 +544,8 @@ public class EstimateDto {
             LocalDate deliveryDate,
             String staffComment,
             long totalAmount,
-            LocalDateTime quotedAt,
-            LocalDateTime revisedAt,
+            OffsetDateTime quotedAt,
+            OffsetDateTime revisedAt,
             List<AdminItemResponse> items) {
 
         static AdminEstimateResponse from(Estimate estimate) {
@@ -561,8 +564,8 @@ public class EstimateDto {
                 estimate.getDeliveryDate(),
                 estimate.getStaffComment(),
                 estimate.getTotalAmount(),
-                estimate.getQuotedAt(),
-                estimate.getRevisedAt(),
+                at(estimate.getQuotedAt()),
+                at(estimate.getRevisedAt()),
                 items);
         }
     }
@@ -633,5 +636,10 @@ public class EstimateDto {
             LocalDateTime quotedAt,
             LocalDateTime revisedAt,
             Long totalAmount) {
+    }
+
+    // DB 는 한국 시각을 시간대 없이 둔다. 응답은 +09:00 을 붙여 어느 나라 브라우저에서도 같은 시각이 되게 한다
+    public static OffsetDateTime at(LocalDateTime time) {
+        return time == null ? null : time.atZone(ZONE).toOffsetDateTime();
     }
 }
