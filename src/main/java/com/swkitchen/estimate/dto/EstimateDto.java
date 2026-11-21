@@ -367,22 +367,29 @@ public class EstimateDto {
     }
 
     // 견적 상세. 견적서는 견적 완료 기능을 만들 때 더한다
-    // 견적서는 견적 완료 뒤에만 있다. 담당자가 다시 고치는 동안에는 저장된 예전 견적서를 준다
+    // 진행 단계 막대가 단계마다 들어간 일시를 쓴다. 견적서는 견적 완료 뒤에만 있고, 담당자가 다시 고치는 동안에는 저장된 예전 견적서를 준다
     public record Response(
             Long id,
             EstimateStatus status,
             int version,
             LocalDateTime createdAt,
+            LocalDateTime assignedAt,
+            LocalDateTime canceledAt,
+            String staffName,
             SheetResponse request,
             EstimateResponse estimate) {
 
         public static Response of(EstimateRequest request, Estimate estimate) {
             EstimateResponse estimateResponse = estimate == null ? null : EstimateResponse.from(estimate, request);
+            String staffName = request.getStaff() == null ? null : request.getStaff().getName();
             return new Response(
                 request.getId(),
                 request.getStatus(),
                 request.getVersion(),
                 request.getCreatedAt(),
+                request.getAssignedAt(),
+                request.getCanceledAt(),
+                staffName,
                 SheetResponse.from(request),
                 estimateResponse);
         }

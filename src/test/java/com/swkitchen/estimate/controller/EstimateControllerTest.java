@@ -2,6 +2,7 @@ package com.swkitchen.estimate.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -302,7 +303,9 @@ class EstimateControllerTest {
 
         cancel(id, kim)
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+            .andExpect(jsonPath("$.data.status").value("CANCELED"))
+            .andExpect(jsonPath("$.data.staffName").value("박담당"))
+            .andExpect(jsonPath("$.data.canceledAt").value(endsWith("+09:00")));
 
         assertThat(jdbc.queryForObject("SELECT staff_id FROM estimate_request", Long.class)).isEqualTo(staff.getId());
         assertThat(jdbc.queryForObject("SELECT canceled_at IS NOT NULL FROM estimate_request", Boolean.class)).isTrue();

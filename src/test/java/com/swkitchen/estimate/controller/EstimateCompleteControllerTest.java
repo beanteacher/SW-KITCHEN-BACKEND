@@ -155,6 +155,8 @@ class EstimateCompleteControllerTest {
         assertThat(reservedQty(workTable)).isEqualTo(2);
         assertThat(reservedQty(fridge)).isZero();
         mvc.perform(get("/api/v1/estimate/{id}", request.getId()).cookie(accessToken(kim)))
+            .andExpect(jsonPath("$.data.assignedAt").exists())
+            .andExpect(jsonPath("$.data.staffName").value("박담당"))
             .andExpect(jsonPath("$.data.estimate.hasCustomItem").value(true))
             .andExpect(jsonPath("$.data.estimate.staffName").value("박담당"))
             .andExpect(jsonPath("$.data.estimate.items[1].productCode").doesNotExist())
