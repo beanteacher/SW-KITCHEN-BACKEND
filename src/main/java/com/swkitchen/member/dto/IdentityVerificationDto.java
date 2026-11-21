@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class IdentityVerificationDto {
@@ -29,7 +29,7 @@ public class IdentityVerificationDto {
     }
 
     // 소셜로만 가입했으면 maskedUserId 가 null
-    public record ExistingAccount(String maskedUserId, List<SocialProvider> linkedProviders, OffsetDateTime createdAt) {
+    public record ExistingAccount(String maskedUserId, List<SocialProvider> linkedProviders, LocalDateTime createdAt) {
 
         private static final int VISIBLE_CHARS = 3;
 
@@ -37,7 +37,7 @@ public class IdentityVerificationDto {
             return new ExistingAccount(
                 mask(account.getUserId()),
                 account.getSocialAccounts().stream().map(SocialAccount::getProvider).toList(),
-                account.getCreatedAt().atZone(MemberDto.ZONE).toOffsetDateTime());
+                account.getCreatedAt());
         }
 
         static String mask(String userId) {

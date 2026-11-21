@@ -10,7 +10,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 
 public class StaffDto {
 
@@ -47,7 +47,7 @@ public class StaffDto {
             String password) {
     }
 
-    public record Response(Long id, String userId, String name, Role role, AccountStatus status, OffsetDateTime createdAt) {
+    public record Response(Long id, String userId, String name, Role role, AccountStatus status, LocalDateTime createdAt) {
 
         public static Response from(Account account) {
             return new Response(
@@ -56,7 +56,7 @@ public class StaffDto {
                 account.getName(),
                 account.getRole(),
                 account.getStatus(),
-                account.getCreatedAt().atZone(MemberDto.ZONE).toOffsetDateTime());
+                account.getCreatedAt());
         }
     }
 }

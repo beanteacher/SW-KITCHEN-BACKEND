@@ -6,12 +6,12 @@ import com.swkitchen.common.identity.IdentityVerifier;
 import com.swkitchen.common.identity.VerifiedPerson;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.common.security.SealedCookieCodec;
+import com.swkitchen.common.time.KoreaTime;
 import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.UsedIdentityVerification;
 import com.swkitchen.member.domain.VerificationPurpose;
 import com.swkitchen.member.dto.IdentityVerificationDto;
-import com.swkitchen.member.dto.MemberDto;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.UsedIdentityVerificationRepository;
 import java.time.Duration;
@@ -93,6 +93,6 @@ public class IdentityVerificationService {
     }
 
     private static int ageOf(LocalDate birthDate) {
-        return Period.between(birthDate, LocalDate.now(MemberDto.ZONE)).getYears();
+        return Period.between(birthDate, LocalDate.now(KoreaTime.ZONE)).getYears();
     }
 }

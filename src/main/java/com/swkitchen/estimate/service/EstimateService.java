@@ -30,7 +30,6 @@ import com.swkitchen.product.repository.ProductOptionRepository;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -211,9 +210,8 @@ public class EstimateService {
             throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
         }
         Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
-        Instant lastCompletedAt = estimate == null ? null : EstimateDto.at(estimate.lastCompletedAt()).toInstant();
-        Instant basedOn = request.basedOn() == null ? null : request.basedOn().toInstant();
-        if (!Objects.equals(lastCompletedAt, basedOn)) {
+        LocalDateTime lastCompletedAt = estimate == null ? null : estimate.lastCompletedAt();
+        if (!Objects.equals(lastCompletedAt, request.basedOn())) {
             throw new AppException(ErrorCode.ESTIMATE_MODIFIED);
         }
 

@@ -1,5 +1,6 @@
 package com.swkitchen;
 
+import com.swkitchen.common.time.KoreaTime;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration;
@@ -13,6 +14,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class SwKitchenApplication {
 
     public static void main(String[] args) {
+        KoreaTime.useAsDefault();
         SpringApplication.run(SwKitchenApplication.class, args);
     }
 }

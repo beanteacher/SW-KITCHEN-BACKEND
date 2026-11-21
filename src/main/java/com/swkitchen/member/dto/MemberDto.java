@@ -4,13 +4,11 @@ import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.SocialAccount;
 import com.swkitchen.member.domain.SocialProvider;
 import jakarta.validation.constraints.Size;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class MemberDto {
 
-    public static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 
     // ── API 요청·응답 (Request / Response) ──
 
@@ -27,7 +25,7 @@ public class MemberDto {
             String userId,
             String name,
             List<SocialProvider> linkedProviders,
-            OffsetDateTime createdAt) {
+            LocalDateTime createdAt) {
 
         public static AdminSummaryResponse from(Account account) {
             List<SocialProvider> providers = account.getSocialAccounts().stream()
@@ -39,7 +37,7 @@ public class MemberDto {
                 account.getUserId(),
                 account.getName(),
                 providers,
-                account.getCreatedAt().atZone(ZONE).toOffsetDateTime());
+                account.getCreatedAt());
         }
     }
 }
