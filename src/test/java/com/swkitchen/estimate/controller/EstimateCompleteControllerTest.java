@@ -268,6 +268,20 @@ class EstimateCompleteControllerTest {
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
     }
 
+    @Test
+    @DisplayName("담당자가 견적 완료 뒤 취소해도 잡아 둔 수량이 돌아온다")
+    void cancelByStaffReleases() throws Exception {
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 3 } ]".formatted(workTable.getId()))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+        em.clear();
+
+        assertThat(reservedQty(workTable)).isZero();
+    }
+
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
     private ResultActions complete(Account account, String basedOn, String items) throws Exception {
         em.flush();

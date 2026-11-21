@@ -3,8 +3,10 @@ package com.swkitchen.estimate.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -15,17 +17,21 @@ import com.swkitchen.common.audit.PrivacyAuditLog;
 import com.swkitchen.common.audit.PrivacyAuditLogRepository;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.common.security.JwtProvider;
+import com.swkitchen.common.storage.AttachmentType;
+import com.swkitchen.common.storage.EstimateFileStorage;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
 import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateItem;
 import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.domain.EstimateRequestFile;
 import com.swkitchen.estimate.domain.GasType;
 import com.swkitchen.estimate.domain.KitchenSpec;
 import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.estimate.domain.StoreState;
 import com.swkitchen.estimate.repository.EstimateItemRepository;
 import com.swkitchen.estimate.repository.EstimateRepository;
+import com.swkitchen.estimate.repository.EstimateRequestFileRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.AccountIdentity;
@@ -44,6 +50,7 @@ import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +70,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Import(TestcontainersConfig.class)
 @Transactional
 class AdminEstimateControllerTest {
+
+    static final byte[] PDF = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
 
     @Autowired
     MockMvc mvc;
@@ -84,6 +93,12 @@ class AdminEstimateControllerTest {
 
     @Autowired
     EstimateItemRepository itemRepository;
+
+    @Autowired
+    EstimateRequestFileRepository fileRepository;
+
+    @Autowired
+    EstimateFileStorage fileStorage;
 
     @Autowired
     CategoryRepository categoryRepository;
@@ -326,6 +341,52 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("직원 취소: 견적 요청은 아무 직원이나, 맡은 뒤에는 맡은 담당자만 취소한다. 이미 취소면 409 다")
+    void cancelByStaff() throws Exception {
+        cancel(older, y)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+        cancel(xs, y)
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
+        cancel(xs, x)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.staffName").value("박담당"));
+        em.clear();
+        cancel(xs, admin)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+    }
+
+    @Test
+    @DisplayName("첨부 열기·미리보기는 302 로 5분짜리 주소에 보낸다. 열기만 이용 기록에 남고, 남이 맡은 견적의 첨부는 403 이다")
+    void openAndPreviewFile() throws Exception {
+        String key = fileStorage.upload(PDF, AttachmentType.detect(PDF), kim.getId());
+        EstimateRequest request = requestRepository.findById(xs.getId()).orElseThrow();
+        Long fileId = fileRepository.save(EstimateRequestFile.create(request, key, "평면도.pdf", PDF.length, 1)).getId();
+        em.flush();
+        em.clear();
+        privacyAuditLogRepository.deleteAll();
+
+        mvc.perform(get("/api/v1/admin/estimate/{id}/file/{fileId}", xs.getId(), fileId).cookie(accessToken(x)))
+            .andExpect(status().isFound())
+            .andExpect(header().string("Location", containsString(key)));
+        mvc.perform(get("/api/v1/admin/estimate/{id}/file/{fileId}/preview", xs.getId(), fileId).cookie(accessToken(x)))
+            .andExpect(status().isFound())
+            .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/v1/admin/estimate/{id}/file/{fileId}", xs.getId(), fileId).cookie(accessToken(y)))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/estimate/{id}/file/{fileId}", xs.getId(), fileId + 1).cookie(accessToken(x)))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_FILE_NOT_FOUND"));
+
+        assertThat(privacyAuditLogRepository.findAll())
+            .extracting(PrivacyAuditLog::getPath)
+            .noneMatch(path -> path.endsWith("/preview"))
+            .contains("/api/v1/admin/estimate/%d/file/%d".formatted(xs.getId(), fileId));
+    }
+
+    @Test
     @DisplayName("메뉴의 견적 요청 개수는 아무도 맡지 않은 견적 수다")
     void requestedCount() throws Exception {
         mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(y)))
@@ -347,6 +408,10 @@ class AdminEstimateControllerTest {
         assertThat(privacyAuditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getUserId, PrivacyAuditLog::getPath)
             .contains(tuple("staff01", "/api/v1/admin/estimate"));
+    }
+
+    private ResultActions cancel(EstimateRequest request, Account account) throws Exception {
+        return mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(account)));
     }
 
     private ResultActions detail(EstimateRequest request, Account account) throws Exception {

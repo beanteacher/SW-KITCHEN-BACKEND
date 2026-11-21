@@ -25,6 +25,10 @@ public class PrivacyAuditFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
+        // 견적 첨부 미리보기는 상세를 열 때 이미 기록했다
+        if (uri.startsWith("/api/v1/admin/estimate/") && uri.endsWith("/preview")) {
+            return true;
+        }
         return AUDITED_PATHS.stream().noneMatch(path -> uri.equals(path) || uri.startsWith(path + "/"));
     }
 

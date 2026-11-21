@@ -91,6 +91,20 @@ public class EstimateService {
     public URI fileUrl(Long customerId, Long id, Long fileId) {
         EstimateRequest estimateRequest = requestRepository.findByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+
+        return presignedUrl(estimateRequest, fileId);
+    }
+
+    @Transactional(readOnly = true)
+    public URI fileUrlForStaff(Long staffId, Long id, Long fileId) {
+        EstimateRequest estimateRequest = requestRepository.findById(id)
+            .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        checkVisible(staffId, estimateRequest);
+
+        return presignedUrl(estimateRequest, fileId);
+    }
+
+    private URI presignedUrl(EstimateRequest estimateRequest, Long fileId) {
         EstimateRequestFile file = estimateRequest.getFiles().stream()
             .filter(found -> found.getId().equals(fileId))
             .findFirst()
@@ -135,22 +149,23 @@ public class EstimateService {
         return EstimateDto.Response.of(estimateRequest, null);
     }
 
-    // 견적서에 잡아 둔 재고품·중고품 수량을 되돌린다
     public EstimateDto.Response cancel(Long customerId, Long id) {
         EstimateRequest estimateRequest = requestRepository.findWithLockByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
-        if (estimateRequest.getStatus() == EstimateStatus.ORDERED || estimateRequest.getStatus() == EstimateStatus.CANCELED) {
-            throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
-        }
-
-        Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
-        if (estimate != null) {
-            changeReserved(reservedByOption(estimate.getItems()), Map.of());
-        }
-        estimateRequest.cancel(LocalDateTime.now());
-        requestRepository.flush();
+        Estimate estimate = cancel(estimateRequest);
 
         return EstimateDto.Response.of(estimateRequest, estimate);
+    }
+
+    // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다
+    public EstimateDto.AdminResponse cancelByStaff(Long staffId, Long id) {
+        EstimateRequest estimateRequest = requestRepository.findWithLockById(id)
+            .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        checkVisible(staffId, estimateRequest);
+        cancel(estimateRequest);
+
+        // 맡기 전에 취소하면 그 뒤로는 관리자만 보지만, 취소한 직원에게는 결과를 돌려준다
+        return adminResponse(estimateRequest);
     }
 
     // 관리자는 모든 견적을, 담당자는 견적 요청과 자기가 맡은 견적만 본다
@@ -179,12 +194,8 @@ public class EstimateService {
         EstimateRequest request = requestRepository.findById(id)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
         checkVisible(staffId, request);
-        String phone = request.getStatus() == EstimateStatus.REQUESTED ? null : identityRepository.findById(request.getCustomer().getId())
-            .map(AccountIdentity::getPhone)
-            .orElse(null);
-        Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
 
-        return EstimateDto.AdminResponse.of(request, phone, estimate);
+        return adminResponse(request);
     }
 
     // 한 트랜잭션이라 수량이 모자라거나 하나라도 실패하면 견적서·품목·잡아 둔 수량이 모두 요청 전과 같다
@@ -225,7 +236,7 @@ public class EstimateService {
         }
         saveItems(estimate, before, kept, options, request.items());
 
-        return getAdmin(staffId, id);
+        return adminResponse(estimateRequest);
     }
 
     @Transactional(readOnly = true)
@@ -266,6 +277,29 @@ public class EstimateService {
             throw new AppException(ErrorCode.FILE_NOT_FOUND, errors);
         }
         return sizes;
+    }
+
+    private EstimateDto.AdminResponse adminResponse(EstimateRequest request) {
+        String phone = request.getStatus() == EstimateStatus.REQUESTED ? null : identityRepository.findById(request.getCustomer().getId())
+            .map(AccountIdentity::getPhone)
+            .orElse(null);
+        Estimate estimate = estimateRepository.findByEstimateRequestId(request.getId()).orElse(null);
+
+        return EstimateDto.AdminResponse.of(request, phone, estimate);
+    }
+
+    // 주문 완료·이미 취소면 막는다. 견적서에 잡아 둔 재고품·중고품 수량을 되돌린다
+    private Estimate cancel(EstimateRequest estimateRequest) {
+        if (estimateRequest.getStatus() == EstimateStatus.ORDERED || estimateRequest.getStatus() == EstimateStatus.CANCELED) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
+        Estimate estimate = estimateRepository.findByEstimateRequestId(estimateRequest.getId()).orElse(null);
+        if (estimate != null) {
+            changeReserved(reservedByOption(estimate.getItems()), Map.of());
+        }
+        estimateRequest.cancel(LocalDateTime.now());
+        requestRepository.flush();
+        return estimate;
     }
 
     // 같은 품목 번호를 두 번 보내면 두 번째는 이 견적서의 품목이 아닌 것으로 본다
