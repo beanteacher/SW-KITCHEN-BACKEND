@@ -6,6 +6,7 @@ import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.common.storage.AttachmentType;
 import com.swkitchen.common.storage.EstimateFileStorage;
+import com.swkitchen.common.storage.FileDeleteFailureLogger;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateItem;
@@ -42,7 +43,6 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,7 +51,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 /** 고객의 견적 요청. 첨부를 먼저 올려 키를 받아 두고, 요청서를 보낼 때 그 키를 넣는다 */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -65,6 +64,7 @@ public class EstimateService {
     private final EstimateItemRepository itemRepository;
     private final ProductOptionRepository optionRepository;
     private final EstimateFileStorage fileStorage;
+    private final FileDeleteFailureLogger fileDeleteFailureLogger;
 
     public EstimateDto.FileUploadResponse uploadFile(Long customerId, MultipartFile file) {
         byte[] content = read(file);
@@ -586,12 +586,12 @@ public class EstimateService {
         });
     }
 
-    // 저장은 이미 끝났으니 지우다 실패해도 응답은 그대로 준다. 남은 파일은 정리 작업이 지운다
+    // 저장은 이미 끝나 되돌릴 수 없으니 응답은 그대로 준다. 못 지운 키는 따로 모아 나중에 지운다
     private void deleteQuietly(String key) {
         try {
             fileStorage.delete(key);
         } catch (RuntimeException e) {
-            log.error("견적 첨부를 저장소에서 지우지 못했습니다: key={}", key, e);
+            fileDeleteFailureLogger.record(key, e);
         }
     }
 
