@@ -16,11 +16,14 @@ import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
 import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.domain.EstimateRequestFile;
 import com.swkitchen.estimate.domain.GasType;
 import com.swkitchen.estimate.domain.KitchenSpec;
 import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.estimate.domain.StoreState;
+import com.swkitchen.estimate.repository.EstimateRequestFileRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
+import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
@@ -75,6 +78,12 @@ class EstimateCompleteControllerTest {
 
     @Autowired
     JwtProvider jwtProvider;
+
+    @Autowired
+    EstimateService estimateService;
+
+    @Autowired
+    EstimateRequestFileRepository fileRepository;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -316,6 +325,31 @@ class EstimateCompleteControllerTest {
             .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("탈퇴 정리: 주문 완료가 아닌 견적과 견적서·품목·첨부를 지우고 잡아 둔 수량을 되돌린다. 주문 완료 견적은 남긴다")
+    void deleteForWithdrawal() throws Exception {
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 2 } ]".formatted(workTable.getId()))
+            .andExpect(status().isOk());
+        Account customer = accountRepository.getReferenceById(kim.getId());
+        EstimateRequest requested = requestRepository.save(EstimateRequest.create(customer, sheet()));
+        fileRepository.save(EstimateRequestFile.create(requested, "estimates/00000000-0000-0000-0000-000000000000.pdf", "평면도.pdf", 10, 1));
+        EstimateRequest ordered = requestRepository.save(EstimateRequest.create(customer, sheet()));
+        em.flush();
+        // 주문 기능이 아직 없어 상태를 직접 바꾼다
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_id = ? WHERE id = ?", x.getId(), ordered.getId());
+        em.clear();
+
+        estimateService.deleteForWithdrawal(kim.getId());
+        em.flush();
+        em.clear();
+
+        assertThat(jdbc.queryForList("SELECT id FROM estimate_request", Long.class)).containsExactly(ordered.getId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_item", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_request_file", Integer.class)).isZero();
+        assertThat(reservedQty(workTable)).isZero();
     }
 
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다

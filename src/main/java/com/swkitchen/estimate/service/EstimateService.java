@@ -42,6 +42,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +51,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 /** 고객의 견적 요청. 첨부를 먼저 올려 키를 받아 두고, 요청서를 보낼 때 그 키를 넣는다 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -269,6 +271,32 @@ public class EstimateService {
     @Transactional(readOnly = true)
     public PageResponse<EstimateDto.AdminSummaryResponse> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
         return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));
+    }
+
+    // 회원 탈퇴 트랜잭션에서 계정을 지우기 전에 부른다. 주문 완료된 견적은 주문 기록과 함께 남긴다
+    // 잡아 둔 수량을 되돌리고 견적을 지운다. 첨부 파일은 탈퇴가 저장된 뒤 지운다
+    public void deleteForWithdrawal(Long customerId) {
+        List<EstimateRequest> requests = requestRepository.findWithLockByCustomerIdAndStatusNotOrderById(customerId, EstimateStatus.ORDERED);
+        List<Estimate> estimates = requests.stream()
+            .map(request -> estimateRepository.findByEstimateRequestId(request.getId()).orElse(null))
+            .filter(Objects::nonNull)
+            .toList();
+        Map<Long, Integer> reserved = new HashMap<>();
+        estimates.forEach(estimate -> reservedByOption(estimate.getItems()).forEach((optionId, qty) -> reserved.merge(optionId, qty, Integer::sum)));
+        changeReserved(reserved, Map.of());
+
+        List<String> fileKeys = new ArrayList<>();
+        for (Estimate estimate : estimates) {
+            itemRepository.deleteAll(estimate.getItems());
+            estimateRepository.delete(estimate);
+        }
+        for (EstimateRequest request : requests) {
+            request.getFiles().forEach(file -> fileKeys.add(file.getFileKey()));
+            fileRepository.deleteAll(request.getFiles());
+            requestRepository.delete(request);
+        }
+        requestRepository.flush();
+        deleteAfterCommit(fileKeys);
     }
 
     @Transactional(readOnly = true)
@@ -553,9 +581,18 @@ public class EstimateService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                keys.forEach(fileStorage::delete);
+                keys.forEach(EstimateService.this::deleteQuietly);
             }
         });
+    }
+
+    // 저장은 이미 끝났으니 지우다 실패해도 응답은 그대로 준다. 남은 파일은 정리 작업이 지운다
+    private void deleteQuietly(String key) {
+        try {
+            fileStorage.delete(key);
+        } catch (RuntimeException e) {
+            log.error("견적 첨부를 저장소에서 지우지 못했습니다: key={}", key, e);
+        }
     }
 
     private static byte[] read(MultipartFile file) {
