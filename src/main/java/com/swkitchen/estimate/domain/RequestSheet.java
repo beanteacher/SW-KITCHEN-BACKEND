@@ -42,7 +42,8 @@ public class RequestSheet {
     @Column(nullable = false, length = 20)
     private String regionSido;
 
-    @Column(nullable = false, length = 20)
+    // 세종특별자치시처럼 시·군·구가 없는 곳은 비어 있다
+    @Column(length = 20)
     private String regionSigungu;
 
     // 엘리베이터 버튼 글자 그대로: B1, 1, 2 …

@@ -91,4 +91,23 @@ public class EstimateItem {
         estimate.addItem(item);
         return item;
     }
+
+    public void changeQuantity(int quantity) {
+        this.quantity = quantity;
+    }
+
+    /** 주문제작품만 품명·규격·단가를 고친다. 카탈로그 품목은 넣을 때 값을 그대로 둔다 */
+    public void changeCustom(String itemName, String spec, int unitPrice) {
+        this.itemName = itemName;
+        this.spec = spec;
+        this.unitPrice = unitPrice;
+    }
+
+    public void changeLineNo(int lineNo) {
+        this.lineNo = lineNo;
+    }
+
+    public long amount() {
+        return (long) quantity * unitPrice;
+    }
 }

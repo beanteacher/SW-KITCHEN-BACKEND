@@ -82,6 +82,10 @@ public class EstimateRequest {
         return request;
     }
 
+    public void quote() {
+        this.status = EstimateStatus.QUOTED;
+    }
+
     // 맡은 뒤에 취소해도 누가 맡았는지 남긴다
     public void cancel(LocalDateTime canceledAt) {
         this.status = EstimateStatus.CANCELED;

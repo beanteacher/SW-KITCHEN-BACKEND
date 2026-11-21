@@ -7,6 +7,7 @@ import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.swkitchen.common.repository.LikePattern;
 import com.swkitchen.estimate.domain.EstimateStatus;
+import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.QAccount;
 import com.querydsl.core.types.Projections;
 import com.querydsl.jpa.impl.JPAQueryFactory;
@@ -14,6 +15,7 @@ import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.dto.EstimateDto;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -126,5 +128,23 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
             case CREATED_DESC -> new OrderSpecifier<?>[] {estimateRequest.createdAt.desc(), estimateRequest.id.desc()};
             case OPEN_DATE_ASC -> new OrderSpecifier<?>[] {estimateRequest.sheet.openDate.asc().nullsLast(), oldest, estimateRequest.id.asc()};
         };
+    }
+
+    // 두 직원이 동시에 눌러도 DB 가 한 줄씩 바꿔 먼저 누른 한 사람만 1 행을 얻는다.
+    // 고객이 요청서를 고치는 중이면 그 잠금이 풀릴 때까지 기다린다. 읽어 둔 견적은 옛 값이 되므로 비운다
+    @Override
+    public long assign(Long id, Long staffId, LocalDateTime assignedAt) {
+        em.flush();
+        long updated = queryFactory
+            .update(estimateRequest)
+            .set(estimateRequest.staff, em.getReference(Account.class, staffId))
+            .set(estimateRequest.status, EstimateStatus.ASSIGNED)
+            .set(estimateRequest.assignedAt, assignedAt)
+            .set(estimateRequest.version, estimateRequest.version.add(1))
+            .set(estimateRequest.updatedAt, assignedAt)
+            .where(estimateRequest.id.eq(id), estimateRequest.status.eq(EstimateStatus.REQUESTED))
+            .execute();
+        em.clear();
+        return updated;
     }
 }

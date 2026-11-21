@@ -10,6 +10,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -36,5 +40,34 @@ public class AdminEstimateController {
         EstimateDto.CountResponse count = estimateService.countRequested();
 
         return ResponseEntity.ok(ApiResponse.success(count));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<EstimateDto.AdminResponse>> get(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id) {
+        EstimateDto.AdminResponse estimate = estimateService.getAdmin(accountId, id);
+
+        return ResponseEntity.ok(ApiResponse.success(estimate));
+    }
+
+    // 맡은 뒤 화면은 상세를 다시 불러 휴대폰 번호를 보여준다
+    @PostMapping("/{id}/assign")
+    public ResponseEntity<ApiResponse<Void>> assign(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id) {
+        estimateService.assign(accountId, id);
+
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
+    @PutMapping("/{id}/estimate")
+    public ResponseEntity<ApiResponse<EstimateDto.AdminResponse>> complete(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody EstimateDto.CompleteRequest request) {
+        EstimateDto.AdminResponse completed = estimateService.complete(accountId, id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(completed));
     }
 }

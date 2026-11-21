@@ -92,6 +92,33 @@ public class Estimate {
         return estimate;
     }
 
+    // 다시 완료하면 덮어쓴다. 견적일은 그대로 두고 수정일과 완료한 사람을 적는다
+    public void revise(
+            KitchenSpec kitchen,
+            Address address,
+            LocalDate deliveryDate,
+            String staffComment,
+            long totalAmount,
+            Account revisedBy,
+            LocalDateTime revisedAt) {
+        this.kitchen = kitchen;
+        this.address = address;
+        this.deliveryDate = deliveryDate;
+        this.staffComment = staffComment;
+        this.totalAmount = totalAmount;
+        this.revisedBy = revisedBy;
+        this.revisedAt = revisedAt;
+    }
+
+    /** 화면이 연 시점과 비교하는 값. 다시 완료했으면 수정일, 아니면 견적일 */
+    public LocalDateTime lastCompletedAt() {
+        return revisedAt == null ? quotedAt : revisedAt;
+    }
+
+    public void removeItem(EstimateItem item) {
+        items.remove(item);
+    }
+
     public List<EstimateItem> getItems() {
         return Collections.unmodifiableList(items);
     }

@@ -4,26 +4,43 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.swkitchen.TestcontainersConfig;
+import com.swkitchen.category.domain.Category;
+import com.swkitchen.category.repository.CategoryRepository;
 import com.swkitchen.common.audit.PrivacyAuditLog;
 import com.swkitchen.common.audit.PrivacyAuditLogRepository;
+import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
 import com.swkitchen.estimate.domain.Estimate;
+import com.swkitchen.estimate.domain.EstimateItem;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.GasType;
 import com.swkitchen.estimate.domain.KitchenSpec;
 import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.estimate.domain.StoreState;
+import com.swkitchen.estimate.repository.EstimateItemRepository;
 import com.swkitchen.estimate.repository.EstimateRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.AccountIdentity;
+import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.Role;
+import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.product.domain.Dimensions;
+import com.swkitchen.product.domain.DiscountType;
+import com.swkitchen.product.domain.Price;
+import com.swkitchen.product.domain.Product;
+import com.swkitchen.product.domain.ProductOption;
+import com.swkitchen.product.domain.SalesType;
+import com.swkitchen.product.repository.ProductOptionRepository;
+import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
@@ -61,6 +78,21 @@ class AdminEstimateControllerTest {
 
     @Autowired
     PrivacyAuditLogRepository privacyAuditLogRepository;
+
+    @Autowired
+    AccountIdentityRepository identityRepository;
+
+    @Autowired
+    EstimateItemRepository itemRepository;
+
+    @Autowired
+    CategoryRepository categoryRepository;
+
+    @Autowired
+    ProductRepository productRepository;
+
+    @Autowired
+    ProductOptionRepository optionRepository;
 
     @Autowired
     JwtProvider jwtProvider;
@@ -132,7 +164,7 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("고객 이름·가게 이름으로 찾고 지역으로 거른다")
+    @DisplayName("고객 이름·가게 이름으로 찾고 지역으로 거른다. 시·도 없이 시·군·구만 보내면 400 이다")
     void filter() throws Exception {
         search(x, "status=REQUESTED&keyword= 김주방 ")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
@@ -142,6 +174,9 @@ class AdminEstimateControllerTest {
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
         search(x, "status=REQUESTED&keyword=100%")
             .andExpect(jsonPath("$.data.totalElements").value(0));
+        search(x, "status=REQUESTED&regionSigungu=광주시")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors[0].message").value("시·도를 먼저 골라 주세요."));
     }
 
     @Test
@@ -171,6 +206,126 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("담당 배정을 누르면 내가 맡아 담당자 배정 상태가 되고 version 이 오른다. 견적 요청 탭과 메뉴 개수에서 빠진다")
+    void assign() throws Exception {
+        assign(older, x)
+            .andExpect(status().isOk());
+
+        assertThat(jdbc.queryForMap("SELECT status, staff_id, version, assigned_at IS NOT NULL AS assigned FROM estimate_request WHERE id = ?", older.getId()))
+            .containsEntry("status", "ASSIGNED")
+            .containsEntry("staff_id", x.getId())
+            .containsEntry("version", 1)
+            .containsEntry("assigned", 1L);
+        search(x, "status=REQUESTED")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue())));
+        mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(x)))
+            .andExpect(jsonPath("$.data.count").value(1));
+    }
+
+    @Test
+    @DisplayName("이미 다른 담당자가 맡았으면 409 ESTIMATE_ALREADY_ASSIGNED, 취소됐으면 409 ESTIMATE_NOT_EDITABLE, 없으면 404 다")
+    void assignNotAllowed() throws Exception {
+        assign(older, x).andExpect(status().isOk());
+
+        assign(older, y)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_ALREADY_ASSIGNED"));
+        assertThat(jdbc.queryForObject("SELECT staff_id FROM estimate_request WHERE id = ?", Long.class, older.getId())).isEqualTo(x.getId());
+
+        // 취소 기능은 고객 쪽에만 있어 상태를 직접 바꾼다
+        jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", newer.getId());
+        assign(newer, y)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+
+        mvc.perform(post("/api/v1/admin/estimate/{id}/assign", 999_999L).cookie(accessToken(y)))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+        assign(older, kim)
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("견적 요청 상태의 작성 화면은 모든 직원이 보지만 휴대폰 번호가 비어 있고, 맡으면 휴대폰 번호가 보인다")
+    void detailPhoneAfterAssign() throws Exception {
+        identityRepository.save(AccountIdentity.create(
+            accountRepository.getReferenceById(kim.getId()), CryptoUtil.sha256("ci-kim"), LocalDate.of(1990, 5, 12), Gender.M, "01012345678", false, LocalDateTime.now()));
+        em.flush();
+
+        detail(older, y)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("REQUESTED"))
+            .andExpect(jsonPath("$.data.customerName").value("김주방"))
+            .andExpect(jsonPath("$.data.customerPhone").doesNotExist())
+            .andExpect(jsonPath("$.data.request.requirement").value("4구 레인지가 필요합니다."))
+            .andExpect(jsonPath("$.data.estimate").doesNotExist());
+
+        assign(older, x).andExpect(status().isOk());
+        detail(older, x)
+            .andExpect(jsonPath("$.data.customerPhone").value("01012345678"))
+            .andExpect(jsonPath("$.data.staffId").value(x.getId()))
+            .andExpect(jsonPath("$.data.staffName").value("박담당"));
+    }
+
+    @Test
+    @DisplayName("맡은 뒤의 견적은 다른 담당자에게 403 ESTIMATE_NOT_ASSIGNED_TO_ME 이고, 관리자는 본다. 없으면 404 다")
+    void detailVisibility() throws Exception {
+        detail(xs, y)
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
+        detail(xs, x).andExpect(status().isOk());
+        detail(xs, admin).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/estimate/{id}", 999_999L).cookie(accessToken(x)))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("견적서가 있으면 품목의 고정 단가와 함께 카탈로그 품목의 지금 판매가·보이는 수량을 준다")
+    void detailWithEstimate() throws Exception {
+        Category top = categoryRepository.save(Category.create(null, "작업대·싱크", "WS", 1));
+        Category table = categoryRepository.save(Category.create(top, "작업대", "WT", 1));
+        Product product = productRepository.save(
+            Product.create(table, "스텐 작업대", SalesType.STOCK, "대성", "국산", "강직도 좋은 스텐 작업대", "WSWT-00016"));
+        ProductOption workTable = optionRepository.save(ProductOption.create(
+            product,
+            null,
+            new Dimensions(1500, 600, 800),
+            Price.of(320_000, DiscountType.NONE, null),
+            3,
+            "products/a.jpg"));
+        EstimateRequest request = requestRepository.findById(xs.getId()).orElseThrow();
+        Estimate estimate = estimateRepository.save(Estimate.create(
+            request,
+            request.getSheet().getKitchen(),
+            request.getSheet().getAddress(),
+            LocalDate.of(2026, 12, 10),
+            "현장을 보니 주방이 조금 넓습니다.",
+            1_840_000,
+            x,
+            LocalDateTime.of(2026, 11, 24, 18, 0)));
+        itemRepository.save(EstimateItem.catalog(estimate, 1, workTable, 2));
+        itemRepository.save(EstimateItem.custom(estimate, 2, "맞춤 싱크대", "2400*700*850", 1, 1_200_000));
+        em.flush();
+        // 넣은 뒤 판매가가 올랐다. 견적서 단가는 그대로다
+        jdbc.update("UPDATE product_option SET list_price = 350000, sale_price = 350000 WHERE id = ?", workTable.getId());
+        em.clear();
+
+        detail(xs, x)
+            .andExpect(jsonPath("$.data.estimate.totalAmount").value(1_840_000))
+            .andExpect(jsonPath("$.data.estimate.quotedAt").value("2026-11-24T18:00:00"))
+            .andExpect(jsonPath("$.data.estimate.items[0].productOptionId").value(workTable.getId()))
+            .andExpect(jsonPath("$.data.estimate.items[0].productCode").value("WSWT-00016-01"))
+            .andExpect(jsonPath("$.data.estimate.items[0].unitPrice").value(320_000))
+            .andExpect(jsonPath("$.data.estimate.items[0].amount").value(640_000))
+            .andExpect(jsonPath("$.data.estimate.items[0].salePrice").value(350_000))
+            .andExpect(jsonPath("$.data.estimate.items[0].visibleQty").value(3))
+            .andExpect(jsonPath("$.data.estimate.items[1].itemType").value("CUSTOM"))
+            .andExpect(jsonPath("$.data.estimate.items[1].productOptionId").doesNotExist())
+            .andExpect(jsonPath("$.data.estimate.items[1].salePrice").doesNotExist());
+    }
+
+    @Test
     @DisplayName("메뉴의 견적 요청 개수는 아무도 맡지 않은 견적 수다")
     void requestedCount() throws Exception {
         mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(y)))
@@ -192,6 +347,14 @@ class AdminEstimateControllerTest {
         assertThat(privacyAuditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getUserId, PrivacyAuditLog::getPath)
             .contains(tuple("staff01", "/api/v1/admin/estimate"));
+    }
+
+    private ResultActions detail(EstimateRequest request, Account account) throws Exception {
+        return mvc.perform(get("/api/v1/admin/estimate/{id}", request.getId()).cookie(accessToken(account)));
+    }
+
+    private ResultActions assign(EstimateRequest request, Account account) throws Exception {
+        return mvc.perform(post("/api/v1/admin/estimate/{id}/assign", request.getId()).cookie(accessToken(account)));
     }
 
     private ResultActions search(Account account, String query) throws Exception {

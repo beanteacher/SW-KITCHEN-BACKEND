@@ -333,6 +333,21 @@ class EstimateControllerTest {
     }
 
     @Test
+    @DisplayName("세종특별자치시처럼 시·군·구가 없는 주소도 요청을 받는다")
+    void createWithoutSigungu() throws Exception {
+        String sejong = body("NEW", "null", "true", null)
+            .replace("\"regionSido\": \"경기\", \"regionSigungu\": \"광주시\"", "\"regionSido\": \"세종특별자치시\", \"regionSigungu\": \"\"");
+
+        mvc.perform(post("/api/v1/estimate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(sejong)
+                .cookie(accessToken(kim)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.request.regionSido").value("세종특별자치시"))
+            .andExpect(jsonPath("$.data.request.regionSigungu").value(nullValue()));
+    }
+
+    @Test
     @DisplayName("주문제작품 안내에 동의하지 않거나, 신규 창업인데 철거 여부를 보내면 400 이다")
     void invalidRequest() throws Exception {
         mvc.perform(post("/api/v1/estimate")
