@@ -62,6 +62,10 @@ public enum ErrorCode {
     // 확장자가 아니라 파일 앞부분으로 형식을 본다
     IMAGE_INVALID_TYPE(HttpStatus.BAD_REQUEST, "JPG·PNG·WEBP 이미지만 올릴 수 있습니다."),
     IMAGE_TOO_LARGE(HttpStatus.BAD_REQUEST, "이미지는 10MB 까지 올릴 수 있습니다."),
+    FILE_INVALID_TYPE(HttpStatus.BAD_REQUEST, "JPG·PNG·WEBP 사진과 PDF 만 올릴 수 있습니다."),
+    FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "파일은 20MB 까지 올릴 수 있습니다."),
+    // 요청서에 넣은 첨부 키가 저장소에 없거나 다른 계정이 올린 것이다
+    FILE_NOT_FOUND(HttpStatus.BAD_REQUEST, "첨부 파일을 다시 올려 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

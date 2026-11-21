@@ -3,6 +3,7 @@ package com.swkitchen.common.security;
 import com.swkitchen.common.audit.PrivacyAuditFilter;
 import com.swkitchen.common.audit.PrivacyAuditLogger;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,6 +21,9 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
+
+    // 파일을 올리는 주소. 다른 사이트의 폼이 못 보내게 X-Requested-With 헤더를 요구한다
+    private static final Set<String> UPLOAD_PATHS = Set.of("/api/v1/admin/image", "/api/v1/estimate/file");
 
     private final JwtProvider jwtProvider;
     private final SecurityProperties properties;
@@ -53,6 +57,7 @@ public class SecurityConfig {
                 // API 문서. 운영은 application-prod.yml 에서 꺼서 이 주소가 없다
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/v1/member/me/**").hasAuthority("MEMBER_SELF")
+                .requestMatchers("/api/v1/estimate/**", "/api/v1/estimate").hasAuthority("ESTIMATE_SELF")
                 .requestMatchers("/api/v1/admin/product/**", "/api/v1/admin/category/**", "/api/v1/admin/image/**")
                     .hasAuthority("PRODUCT_MANAGE")
                 .requestMatchers("/api/v1/admin/member/**").hasAuthority("MEMBER_READ")
@@ -68,7 +73,7 @@ public class SecurityConfig {
 
     private static boolean isUploadWithoutAjaxHeader(HttpServletRequest request) {
         return HttpMethod.POST.matches(request.getMethod())
-            && "/api/v1/admin/image".equals(request.getRequestURI())
+            && UPLOAD_PATHS.contains(request.getRequestURI())
             && !"XMLHttpRequest".equals(request.getHeader("X-Requested-With"));
     }
 

@@ -1,0 +1,55 @@
+package com.swkitchen.common.storage;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
+/**
+ * 견적 요청 첨부를 S3 의 estimates/ 아래에 올린다. 공개 주소가 없고, 볼 때마다 서버가 권한을 보고 짧은 주소를 준다.
+ * 요청서를 보낼 때 남이 올린 파일 키를 넣지 못하게, 올린 계정을 파일 정보(metadata)에 적어 둔다
+ */
+@Component
+@RequiredArgsConstructor
+public class EstimateFileStorage {
+
+    private static final String OWNER = "owner";
+
+    private final S3Client s3Client;
+    private final StorageProperties properties;
+
+    public record StoredFile(long sizeBytes, Long ownerId) {
+    }
+
+    /** 올린 파일의 키(예: estimates/{UUID}.pdf)를 돌려준다 */
+    public String upload(byte[] content, AttachmentType type, Long ownerId) {
+        String key = "estimates/" + UUID.randomUUID() + "." + type.getExtension();
+        PutObjectRequest request = PutObjectRequest.builder()
+            .bucket(properties.bucket())
+            .key(key)
+            .contentType(type.getContentType())
+            .metadata(Map.of(OWNER, ownerId.toString()))
+            .build();
+        s3Client.putObject(request, RequestBody.fromBytes(content));
+        return key;
+    }
+
+    /** 없는 키면 비어 있다 */
+    public Optional<StoredFile> find(String key) {
+        try {
+            HeadObjectResponse head = s3Client.headObject(request -> request
+                .bucket(properties.bucket())
+                .key(key));
+            String owner = head.metadata().get(OWNER);
+            return Optional.of(new StoredFile(head.contentLength(), owner == null ? null : Long.valueOf(owner)));
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        }
+    }
+}

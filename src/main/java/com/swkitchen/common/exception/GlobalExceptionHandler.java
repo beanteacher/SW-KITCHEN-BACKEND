@@ -1,6 +1,7 @@
 package com.swkitchen.common.exception;
 
 import com.swkitchen.common.dto.ErrorResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -69,10 +70,11 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE, null);
     }
 
-    /** 업로드 크기 초과. 한도는 application.yml 의 multipart 설정이다 */
+    /** 업로드 크기 초과. 한도는 application.yml 의 multipart 설정(견적 첨부 20MB)이다 */
     @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public ResponseEntity<ErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException e) {
-        return toResponse(ErrorCode.IMAGE_TOO_LARGE, null);
+    public ResponseEntity<ErrorResponse> handleUploadTooLarge(MaxUploadSizeExceededException e, HttpServletRequest request) {
+        boolean image = request.getRequestURI().startsWith("/api/v1/admin/image");
+        return toResponse(image ? ErrorCode.IMAGE_TOO_LARGE : ErrorCode.FILE_TOO_LARGE, null);
     }
 
     /** 같은 행을 다른 트랜잭션이 먼저 바꿨다 */
