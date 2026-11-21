@@ -367,7 +367,7 @@ public class EstimateDto {
     }
 
     // 견적 상세. 견적서는 견적 완료 기능을 만들 때 더한다
-    // 진행 단계 막대가 단계마다 들어간 일시를 쓴다. 견적서는 견적 완료 뒤에만 있고, 담당자가 다시 고치는 동안에는 저장된 예전 견적서를 준다
+    // 진행 단계 막대가 단계마다 들어간 일시를 쓴다. 고객 이름은 가게 이름이 없을 때 견적서의 "○○ 귀하"에 쓴다. 견적서는 견적 완료 뒤에만 있고, 담당자가 다시 고치는 동안에는 저장된 예전 견적서를 준다
     public record Response(
             Long id,
             EstimateStatus status,
@@ -375,6 +375,7 @@ public class EstimateDto {
             LocalDateTime createdAt,
             LocalDateTime assignedAt,
             LocalDateTime canceledAt,
+            String customerName,
             String staffName,
             SheetResponse request,
             EstimateResponse estimate) {
@@ -389,6 +390,7 @@ public class EstimateDto {
                 request.getCreatedAt(),
                 request.getAssignedAt(),
                 request.getCanceledAt(),
+                request.getCustomer().getName(),
                 staffName,
                 SheetResponse.from(request),
                 estimateResponse);

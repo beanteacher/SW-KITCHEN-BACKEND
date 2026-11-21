@@ -154,6 +154,7 @@ class EstimateControllerTest {
         mvc.perform(get("/api/v1/estimate/{id}", id).cookie(accessToken(kim)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.id").value(id))
+            .andExpect(jsonPath("$.data.customerName").value("김주방"))
             .andExpect(jsonPath("$.data.status").value("REQUESTED"))
             .andExpect(jsonPath("$.data.request.requirement").value("4구 레인지가 필요합니다."))
             .andExpect(jsonPath("$.data.request.files[0].originalName").value("평면도.pdf"));
