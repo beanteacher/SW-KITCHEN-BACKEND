@@ -201,6 +201,8 @@ public class ProductService {
         Map<Long, ProductOption> existingById = existing.stream()
             .collect(Collectors.toMap(ProductOption::getId, Function.identity()));
         Map<Long, ProductOption> kept = new HashMap<>();
+        // 재고를 못 줄이는 옵션은 모두 모아 알린다. 화면이 옵션마다 잡아 둔 견적을 불러온다
+        List<ErrorResponse.FieldError> belowReserved = new ArrayList<>();
         for (int i = 0; i < requests.size(); i++) {
             ProductDto.OptionRequest req = requests.get(i);
             if (req.id() == null) {
@@ -214,8 +216,13 @@ public class ProductService {
                 throw fieldError(ErrorCode.CONCURRENT_MODIFICATION, "options[%d].version".formatted(i));
             }
             if (req.stockQty() != null && req.stockQty() < option.getReservedQty()) {
-                throw fieldError(ErrorCode.STOCK_BELOW_RESERVED, "options[%d].stockQty".formatted(i));
+                belowReserved.add(new ErrorResponse.FieldError(
+                    "options[%d].stockQty".formatted(i),
+                    "잡아 둔 수량 %d".formatted(option.getReservedQty())));
             }
+        }
+        if (!belowReserved.isEmpty()) {
+            throw new AppException(ErrorCode.STOCK_BELOW_RESERVED, belowReserved);
         }
         return kept;
     }
