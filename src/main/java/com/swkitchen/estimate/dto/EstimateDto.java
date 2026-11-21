@@ -257,6 +257,35 @@ public class EstimateDto {
         }
     }
 
+    // 관리자의 전체 견적. 상태는 여러 개(없으면 모두), 요청 기간은 요청일 기준이고 끝날도 넣는다
+    public record AllSearchRequest(
+            List<EstimateStatus> status,
+            Long staffId,
+            LocalDate from,
+            LocalDate to,
+            @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
+            String regionSido,
+            String regionSigungu,
+            AdminOrderBy orderBy) {
+
+        public AllSearchRequest {
+            keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
+            regionSido = regionSido == null || regionSido.isBlank() ? null : regionSido;
+            regionSigungu = regionSigungu == null || regionSigungu.isBlank() ? null : regionSigungu;
+            orderBy = orderBy == null ? AdminOrderBy.CREATED_DESC : orderBy;
+        }
+
+        @AssertTrue(message = "시·도를 먼저 골라 주세요.")
+        public boolean isRegionSidoChosen() {
+            return regionSigungu == null || regionSido != null;
+        }
+
+        @AssertTrue(message = "요청 기간의 시작일이 끝날보다 늦습니다.")
+        public boolean isPeriodValid() {
+            return from == null || to == null || !from.isAfter(to);
+        }
+    }
+
     public enum AdminOrderBy {
         CREATED_ASC, CREATED_DESC, OPEN_DATE_ASC
     }

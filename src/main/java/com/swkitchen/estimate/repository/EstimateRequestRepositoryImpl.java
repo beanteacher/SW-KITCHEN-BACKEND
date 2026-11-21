@@ -55,39 +55,56 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
         em.lock(request, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
     }
 
+    private static final QAccount CUSTOMER = new QAccount("customer");
+    private static final QAccount STAFF = new QAccount("staff");
+
     @Override
     public Page<EstimateDto.AdminRow> searchAdmin(EstimateDto.AdminSearchRequest request, Long staffId, Pageable pageable) {
-        QAccount customer = new QAccount("customer");
-        QAccount staff = new QAccount("staff");
         BooleanExpression[] conditions = {
             estimateRequest.status.eq(request.status()),
             assignedTo(request.status(), staffId),
-            customerOrStoreNameMatches(customer, request.keyword()),
+            customerOrStoreNameMatches(request.keyword()),
             regionEq(request.regionSido(), request.regionSigungu())
         };
+        return adminPage(conditions, request.orderBy(), pageable);
+    }
 
+    @Override
+    public Page<EstimateDto.AdminRow> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
+        BooleanExpression[] conditions = {
+            request.status() == null || request.status().isEmpty() ? null : estimateRequest.status.in(request.status()),
+            request.staffId() == null ? null : estimateRequest.staff.id.eq(request.staffId()),
+            request.from() == null ? null : estimateRequest.createdAt.goe(request.from().atStartOfDay()),
+            request.to() == null ? null : estimateRequest.createdAt.lt(request.to().plusDays(1).atStartOfDay()),
+            customerOrStoreNameMatches(request.keyword()),
+            regionEq(request.regionSido(), request.regionSigungu())
+        };
+        return adminPage(conditions, request.orderBy(), pageable);
+    }
+
+    private Page<EstimateDto.AdminRow> adminPage(BooleanExpression[] conditions, EstimateDto.AdminOrderBy orderBy, Pageable pageable) {
         List<EstimateDto.AdminRow> rows = queryFactory
             .select(Projections.constructor(
                 EstimateDto.AdminRow.class,
                 estimateRequest,
-                customer.name,
-                staff.name,
+                CUSTOMER.name,
+                STAFF.name,
                 estimate.quotedAt,
                 estimate.revisedAt,
                 estimate.totalAmount))
             .from(estimateRequest)
-            .join(estimateRequest.customer, customer)
-            .leftJoin(estimateRequest.staff, staff)
+            .join(estimateRequest.customer, CUSTOMER)
+            .leftJoin(estimateRequest.staff, STAFF)
             .leftJoin(estimate).on(estimate.estimateRequest.eq(estimateRequest))
             .where(conditions)
-            .orderBy(orderOf(request.orderBy()))
+            .orderBy(orderOf(orderBy))
             .offset(pageable.getOffset())
             .limit(pageable.getPageSize())
             .fetch();
         Long total = queryFactory
             .select(estimateRequest.count())
             .from(estimateRequest)
-            .join(estimateRequest.customer, customer)
+            .join(estimateRequest.customer, CUSTOMER)
             .where(conditions)
             .fetchOne();
 
@@ -102,12 +119,12 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
         return estimateRequest.staff.id.eq(staffId);
     }
 
-    private static BooleanExpression customerOrStoreNameMatches(QAccount customer, String keyword) {
+    private static BooleanExpression customerOrStoreNameMatches(String keyword) {
         if (keyword == null) {
             return null;
         }
         String pattern = LikePattern.contains(keyword);
-        return customer.name.like(pattern, LikePattern.ESCAPE)
+        return CUSTOMER.name.like(pattern, LikePattern.ESCAPE)
             .or(estimateRequest.sheet.storeName.like(pattern, LikePattern.ESCAPE));
     }
 

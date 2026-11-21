@@ -38,6 +38,16 @@ public class AdminEstimateController {
         return ResponseEntity.ok(ApiResponse.success(estimates));
     }
 
+    // 관리자만 쓴다 (SecurityConfig)
+    @GetMapping("/all")
+    public ResponseEntity<ApiResponse<PageResponse<EstimateDto.AdminSummaryResponse>>> searchAll(
+            @Valid EstimateDto.AllSearchRequest request,
+            Pageable pageable) {
+        PageResponse<EstimateDto.AdminSummaryResponse> estimates = estimateService.searchAll(request, pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(estimates));
+    }
+
     @GetMapping("/requested-count")
     public ResponseEntity<ApiResponse<EstimateDto.CountResponse>> countRequested() {
         EstimateDto.CountResponse count = estimateService.countRequested();

@@ -240,6 +240,11 @@ public class EstimateService {
     }
 
     @Transactional(readOnly = true)
+    public PageResponse<EstimateDto.AdminSummaryResponse> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
+        return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));
+    }
+
+    @Transactional(readOnly = true)
     public EstimateDto.CountResponse countRequested() {
         return new EstimateDto.CountResponse(requestRepository.countByStatus(EstimateStatus.REQUESTED));
     }

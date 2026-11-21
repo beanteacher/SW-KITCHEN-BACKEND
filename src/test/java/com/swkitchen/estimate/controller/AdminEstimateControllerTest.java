@@ -387,6 +387,27 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("전체 견적은 관리자가 상태 여러 개·담당자·요청 기간·지역으로 거른다. 기본은 최신 요청순이다")
+    void all() throws Exception {
+        // 취소 기능으로는 X 가 맡은 견적만 취소할 수 있어 Y 의 견적 상태는 직접 바꾼다
+        jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", ys.getId());
+
+        all("")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(
+                newer.getId().intValue(), older.getId().intValue(), xs.getId().intValue(), ys.getId().intValue())));
+        all("status=CANCELED&staffId=" + y.getId())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
+        all("status=REQUESTED&status=ASSIGNED&from=2026-11-17&to=2026-11-18")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue(), xs.getId().intValue())));
+        all("regionSido=경기&regionSigungu=광주시&keyword=한끼")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
+        all("from=2026-11-19&to=2026-11-18")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
     @DisplayName("메뉴의 견적 요청 개수는 아무도 맡지 않은 견적 수다")
     void requestedCount() throws Exception {
         mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(y)))
@@ -420,6 +441,10 @@ class AdminEstimateControllerTest {
 
     private ResultActions assign(EstimateRequest request, Account account) throws Exception {
         return mvc.perform(post("/api/v1/admin/estimate/{id}/assign", request.getId()).cookie(accessToken(account)));
+    }
+
+    private ResultActions all(String query) throws Exception {
+        return mvc.perform(get("/api/v1/admin/estimate/all?" + query).cookie(accessToken(admin)));
     }
 
     private ResultActions search(Account account, String query) throws Exception {
