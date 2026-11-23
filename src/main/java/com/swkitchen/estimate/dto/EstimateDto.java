@@ -617,10 +617,11 @@ public class EstimateDto {
         }
     }
 
-    public record FileResponse(Long id, String originalName, int sizeBytes) {
+    // key 는 요청서 수정 때 남길 첨부를 돌려보내는 데 쓴다. 공개 주소가 아니라 이것만으로는 열 수 없다
+    public record FileResponse(Long id, String key, String originalName, int sizeBytes) {
 
         static FileResponse from(EstimateRequestFile file) {
-            return new FileResponse(file.getId(), file.getOriginalName(), file.getSizeBytes());
+            return new FileResponse(file.getId(), file.getFileKey(), file.getOriginalName(), file.getSizeBytes());
         }
     }
 

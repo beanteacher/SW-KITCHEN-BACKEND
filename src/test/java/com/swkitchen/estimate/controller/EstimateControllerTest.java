@@ -157,7 +157,8 @@ class EstimateControllerTest {
             .andExpect(jsonPath("$.data.customerName").value("김주방"))
             .andExpect(jsonPath("$.data.status").value("REQUESTED"))
             .andExpect(jsonPath("$.data.request.requirement").value("4구 레인지가 필요합니다."))
-            .andExpect(jsonPath("$.data.request.files[0].originalName").value("평면도.pdf"));
+            .andExpect(jsonPath("$.data.request.files[0].originalName").value("평면도.pdf"))
+            .andExpect(jsonPath("$.data.request.files[0].key").value(key));
         mvc.perform(get("/api/v1/estimate/{id}", id).cookie(accessToken(lee)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
