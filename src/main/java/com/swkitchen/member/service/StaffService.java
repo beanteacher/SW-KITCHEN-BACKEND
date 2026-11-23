@@ -41,15 +41,20 @@ public class StaffService {
             passwordEncoder.encode(request.password()),
             request.name(),
             request.role());
+        account.changeStaffPhone(emptyToNull(request.phone()));
 
         return StaffDto.Response.from(accountRepository.saveAndFlush(account));
     }
 
     public StaffDto.Response update(Long adminId, Long id, StaffDto.UpdateRequest request) {
-        if (adminId.equals(id)) {
+        // 자기 계정은 연락처만 바꿀 수 있다
+        if (adminId.equals(id) && request.hasRoleOrStatus()) {
             throw new AppException(ErrorCode.SELF_CHANGE_NOT_ALLOWED);
         }
         Account account = findStaff(id);
+        if (request.phone() != null) {
+            account.changeStaffPhone(emptyToNull(request.phone()));
+        }
         if (request.role() != null) {
             account.changeRole(request.role());
         }
@@ -74,5 +79,9 @@ public class StaffService {
         return accountRepository.findById(id)
             .filter(account -> account.getRole() != Role.CUSTOMER)
             .orElseThrow(() -> new AppException(ErrorCode.STAFF_NOT_FOUND));
+    }
+
+    private static String emptyToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
     }
 }

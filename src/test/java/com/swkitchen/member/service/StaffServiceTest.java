@@ -65,11 +65,12 @@ class StaffServiceTest {
             return saved;
         });
 
-        StaffDto.Response response = staffService.create(new StaffDto.CreateRequest("staff2", "이담당", Role.ADMIN, "1234"));
+        StaffDto.Response response = staffService.create(new StaffDto.CreateRequest("staff2", "이담당", Role.ADMIN, "1234", "01012345678"));
 
         assertThat(response.userId()).isEqualTo("staff2");
         assertThat(response.role()).isEqualTo(Role.ADMIN);
         assertThat(response.status()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(response.phone()).isEqualTo("01012345678");
     }
 
     @Test
@@ -77,7 +78,7 @@ class StaffServiceTest {
     void createDuplicate() {
         given(accountRepository.existsByUserId("staff1")).willReturn(true);
 
-        assertErrorCode(() -> staffService.create(new StaffDto.CreateRequest("staff1", "박담당", Role.STAFF, "1234")),
+        assertErrorCode(() -> staffService.create(new StaffDto.CreateRequest("staff1", "박담당", Role.STAFF, "1234", null)),
             ErrorCode.USER_ID_DUPLICATE);
         verify(accountRepository, never()).saveAndFlush(any());
     }
@@ -87,7 +88,7 @@ class StaffServiceTest {
     void suspend() {
         given(accountRepository.findById(STAFF_ID)).willReturn(Optional.of(staff));
 
-        staffService.update(ADMIN_ID, STAFF_ID, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED));
+        staffService.update(ADMIN_ID, STAFF_ID, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED, null));
 
         assertThat(staff.isSuspended()).isTrue();
         verify(authService).logoutAll(STAFF_ID);
@@ -98,7 +99,7 @@ class StaffServiceTest {
     void changeRole() {
         given(accountRepository.findById(STAFF_ID)).willReturn(Optional.of(staff));
 
-        staffService.update(ADMIN_ID, STAFF_ID, new StaffDto.UpdateRequest(Role.ADMIN, null));
+        staffService.update(ADMIN_ID, STAFF_ID, new StaffDto.UpdateRequest(Role.ADMIN, null, null));
 
         assertThat(staff.getRole()).isEqualTo(Role.ADMIN);
         verifyNoInteractions(authService);
@@ -107,9 +108,22 @@ class StaffServiceTest {
     @Test
     @DisplayName("자기 계정은 정지하거나 역할을 바꿀 수 없다")
     void selfChange() {
-        assertErrorCode(() -> staffService.update(STAFF_ID, STAFF_ID, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED)),
+        assertErrorCode(() -> staffService.update(STAFF_ID, STAFF_ID, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED, null)),
             ErrorCode.SELF_CHANGE_NOT_ALLOWED);
         verifyNoInteractions(accountRepository, authService);
+    }
+
+    @Test
+    @DisplayName("연락처: 바꾸고, 빈 문자열이면 지운다. 자기 계정의 연락처는 바꿀 수 있다")
+    void changePhone() {
+        given(accountRepository.findById(STAFF_ID)).willReturn(Optional.of(staff));
+
+        staffService.update(STAFF_ID, STAFF_ID, new StaffDto.UpdateRequest(null, null, "01012345678"));
+        assertThat(staff.getStaffPhone()).isEqualTo("01012345678");
+
+        staffService.update(ADMIN_ID, STAFF_ID, new StaffDto.UpdateRequest(null, null, ""));
+        assertThat(staff.getStaffPhone()).isNull();
+        verifyNoInteractions(authService);
     }
 
     @Test
@@ -118,7 +132,7 @@ class StaffServiceTest {
         Account customer = Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER);
         given(accountRepository.findById(3L)).willReturn(Optional.of(customer));
 
-        assertErrorCode(() -> staffService.update(ADMIN_ID, 3L, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED)),
+        assertErrorCode(() -> staffService.update(ADMIN_ID, 3L, new StaffDto.UpdateRequest(null, AccountStatus.SUSPENDED, null)),
             ErrorCode.STAFF_NOT_FOUND);
         assertErrorCode(() -> staffService.resetPassword(3L, new StaffDto.PasswordRequest("1234")),
             ErrorCode.STAFF_NOT_FOUND);

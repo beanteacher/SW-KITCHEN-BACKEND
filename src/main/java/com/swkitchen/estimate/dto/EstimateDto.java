@@ -377,12 +377,15 @@ public class EstimateDto {
             LocalDateTime canceledAt,
             String customerName,
             String staffName,
+            String staffPhone,
             SheetResponse request,
             EstimateResponse estimate) {
 
         public static Response of(EstimateRequest request, Estimate estimate) {
             EstimateResponse estimateResponse = estimate == null ? null : EstimateResponse.from(estimate, request);
             String staffName = request.getStaff() == null ? null : request.getStaff().getName();
+            // 견적서 아래 "담당자 이름 · 연락처". 연락처가 없으면 이름만 보인다
+            String staffPhone = request.getStaff() == null ? null : request.getStaff().getStaffPhone();
             return new Response(
                 request.getId(),
                 request.getStatus(),
@@ -392,6 +395,7 @@ public class EstimateDto {
                 request.getCanceledAt(),
                 request.getCustomer().getName(),
                 staffName,
+                staffPhone,
                 SheetResponse.from(request),
                 estimateResponse);
         }

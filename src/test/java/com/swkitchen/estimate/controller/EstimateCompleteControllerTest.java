@@ -102,6 +102,7 @@ class EstimateCompleteControllerTest {
     @BeforeEach
     void setUp() throws Exception {
         x = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
+        x.changeStaffPhone("01055556666");
         y = accountRepository.save(Account.create("staff02", "hash", "최담당", Role.STAFF));
         kim = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
         request = requestRepository.save(EstimateRequest.create(kim, sheet()));
@@ -157,6 +158,7 @@ class EstimateCompleteControllerTest {
         mvc.perform(get("/api/v1/estimate/{id}", request.getId()).cookie(accessToken(kim)))
             .andExpect(jsonPath("$.data.assignedAt").exists())
             .andExpect(jsonPath("$.data.staffName").value("박담당"))
+            .andExpect(jsonPath("$.data.staffPhone").value("01055556666"))
             .andExpect(jsonPath("$.data.estimate.hasCustomItem").value(true))
             .andExpect(jsonPath("$.data.estimate.staffName").value("박담당"))
             .andExpect(jsonPath("$.data.estimate.items[1].productCode").doesNotExist())

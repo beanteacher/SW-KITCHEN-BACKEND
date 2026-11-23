@@ -1,5 +1,6 @@
 package com.swkitchen.member.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -7,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.member.domain.Account;
@@ -22,6 +24,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -35,6 +38,9 @@ class AdminStaffControllerTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Autowired
     AccountRepository accountRepository;
@@ -102,6 +108,30 @@ class AdminStaffControllerTest {
             """)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].field").value("userId"));
+        create("""
+            { "userId": "staff3", "name": "김", "role": "STAFF", "password": "1", "phone": "010-1234-5678" }
+            """)
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors[0].field").value("phone"));
+    }
+
+    @Test
+    @DisplayName("연락처: 만들 때 넣으면 암호화해 저장하고 목록에 보인다. 빈 값으로 바꾸면 지운다")
+    void phone() throws Exception {
+        String id = JsonPath.read(create("""
+            { "userId": "staff4", "name": "최담당", "role": "STAFF", "password": "1", "phone": "01012345678" }
+            """)
+            .andExpect(jsonPath("$.data.phone").value("01012345678"))
+            .andReturn().getResponse().getContentAsString(), "$.data.id").toString();
+
+        String stored = jdbc.queryForObject("SELECT staff_phone_enc FROM account WHERE user_id = 'staff4'", String.class);
+        assertThat(stored).isNotBlank().doesNotContain("01012345678");
+
+        update(Long.valueOf(id), """
+            { "phone": "" }
+            """)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.phone").doesNotExist());
     }
 
     @Test

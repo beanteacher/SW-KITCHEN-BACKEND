@@ -24,7 +24,9 @@ public class StaffDto {
             @NotNull(message = "역할을 골라 주세요.") Role role,
             @NotEmpty(message = "비밀번호를 입력해 주세요.")
             @MaxBytes(value = 72, message = "비밀번호가 너무 깁니다. (영문 72자, 한글 24자 이하)")
-            String password) {
+            String password,
+            // 담당자 개인 휴대폰. 비워도 된다
+            @Pattern(regexp = "^(01\\d{8,9})?$", message = "휴대폰 번호는 01로 시작하는 숫자 10~11자리입니다.") String phone) {
 
         @AssertTrue(message = "직원 역할만 고를 수 있습니다.")
         public boolean isStaffRole() {
@@ -32,8 +34,12 @@ public class StaffDto {
         }
     }
 
-    // 보낸 값만 바꾼다
-    public record UpdateRequest(Role role, AccountStatus status) {
+    // 보낸 값만 바꾼다. 연락처는 빈 문자열이면 지운다
+    public record UpdateRequest(Role role, AccountStatus status, @Pattern(regexp = "^(01\\d{8,9})?$", message = "휴대폰 번호는 01로 시작하는 숫자 10~11자리입니다.") String phone) {
+
+        public boolean hasRoleOrStatus() {
+            return role != null || status != null;
+        }
 
         @AssertTrue(message = "직원 역할만 고를 수 있습니다.")
         public boolean isStaffRole() {
@@ -47,13 +53,21 @@ public class StaffDto {
             String password) {
     }
 
-    public record Response(Long id, String userId, String name, Role role, AccountStatus status, LocalDateTime createdAt) {
+    public record Response(
+            Long id,
+            String userId,
+            String name,
+            String phone,
+            Role role,
+            AccountStatus status,
+            LocalDateTime createdAt) {
 
         public static Response from(Account account) {
             return new Response(
                 account.getId(),
                 account.getUserId(),
                 account.getName(),
+                account.getStaffPhone(),
                 account.getRole(),
                 account.getStatus(),
                 account.getCreatedAt());
