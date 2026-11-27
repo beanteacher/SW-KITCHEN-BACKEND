@@ -397,11 +397,14 @@ public class ProductDto {
         }
     }
 
-    // 신제품은 stockQty·visibleQty 가 null
+    // 신제품은 stockQty·visibleQty 가 null. 화면은 가로·깊이·높이를 이어 붙여 규격으로 보인다
     public record AdminSummaryOptionResponse(
             Long id,
             String productCode,
             String modelName,
+            int widthMm,
+            int depthMm,
+            int heightMm,
             int salePrice,
             Integer stockQty,
             int reservedQty,
@@ -412,6 +415,9 @@ public class ProductDto {
                 option.getId(),
                 option.getProductCode(),
                 option.getModelName(),
+                option.getDimensions().widthMm(),
+                option.getDimensions().depthMm(),
+                option.getDimensions().heightMm(),
                 option.getPrice().getSalePrice(),
                 option.getStockQty(),
                 option.getReservedQty(),
