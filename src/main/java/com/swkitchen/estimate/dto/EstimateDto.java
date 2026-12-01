@@ -246,8 +246,14 @@ public class EstimateDto {
             keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
             regionSido = regionSido == null || regionSido.isBlank() ? null : regionSido;
             regionSigungu = regionSigungu == null || regionSigungu.isBlank() ? null : regionSigungu;
-            if (orderBy == null) {
-                orderBy = status == EstimateStatus.REQUESTED ? AdminOrderBy.CREATED_ASC : AdminOrderBy.CREATED_DESC;
+            // 탭이 없으면 정렬은 정하지 않는다 (@NotNull 이 400 으로 막는다)
+            if (orderBy == null && status != null) {
+                orderBy = switch (status) {
+                    case REQUESTED -> AdminOrderBy.CREATED_ASC;
+                    case ASSIGNED -> AdminOrderBy.CREATED_DESC;
+                    // 견적서 화면(견적 완료·주문 완료·취소)은 최근에 견적한 것부터
+                    case QUOTED, ORDERED, CANCELED -> AdminOrderBy.QUOTED_DESC;
+                };
             }
         }
 
@@ -287,8 +293,9 @@ public class EstimateDto {
         }
     }
 
+    // QUOTED_* 는 견적일(처음 견적 완료한 시각) 순
     public enum AdminOrderBy {
-        CREATED_ASC, CREATED_DESC, OPEN_DATE_ASC
+        CREATED_ASC, CREATED_DESC, OPEN_DATE_ASC, QUOTED_DESC, QUOTED_ASC
     }
 
     // 목록 한 줄. 견적서가 없으면 견적일·수정일·합계가 비어 있다

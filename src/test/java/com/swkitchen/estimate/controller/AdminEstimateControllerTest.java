@@ -224,6 +224,29 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("견적서 탭은 기본이 최근 견적순이고, 오래된 견적순으로도 본다. 요청일 순서와 상관없다")
+    void quotedOrder() throws Exception {
+        // 먼저 요청한 ys 를 나중에 견적했다
+        quote(xs, LocalDateTime.of(2026, 11, 20, 9, 0));
+        quote(ys, LocalDateTime.of(2026, 11, 25, 9, 0));
+
+        search(admin, "status=QUOTED")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue(), xs.getId().intValue())));
+        search(admin, "status=QUOTED&orderBy=QUOTED_ASC")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue(), ys.getId().intValue())));
+        search(admin, "status=QUOTED&orderBy=QUOTED_DESC")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue(), xs.getId().intValue())));
+    }
+
+    private void quote(EstimateRequest target, LocalDateTime quotedAt) {
+        EstimateRequest request = requestRepository.findById(target.getId()).orElseThrow();
+        estimateRepository.saveAndFlush(Estimate.create(
+            request, request.getSheet().getKitchen(), request.getSheet().getAddress(), null, null, 1_000_000, admin, quotedAt));
+        jdbc.update("UPDATE estimate_request SET status = 'QUOTED' WHERE id = ?", target.getId());
+        em.clear();
+    }
+
+    @Test
     @DisplayName("담당 배정을 누르면 내가 맡아 담당자 배정 상태가 되고 version 이 오른다. 견적 요청 탭과 메뉴 개수에서 빠진다")
     void assign() throws Exception {
         assign(older, x)

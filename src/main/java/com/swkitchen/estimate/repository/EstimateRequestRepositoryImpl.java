@@ -138,13 +138,15 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
         return sigunguEq == null ? sidoEq : sidoEq.and(sigunguEq);
     }
 
-    // 같은 값이면 먼저 요청한 순. 오픈 예정일이 없는 요청은 맨 뒤에 둔다
+    // 같은 값이면 먼저 요청한 순. 오픈 예정일·견적일이 없는 요청(견적 전에 취소 등)은 맨 뒤에 둔다
     private static OrderSpecifier<?>[] orderOf(EstimateDto.AdminOrderBy orderBy) {
         OrderSpecifier<?> oldest = estimateRequest.createdAt.asc();
         return switch (orderBy) {
             case CREATED_ASC -> new OrderSpecifier<?>[] {oldest, estimateRequest.id.asc()};
             case CREATED_DESC -> new OrderSpecifier<?>[] {estimateRequest.createdAt.desc(), estimateRequest.id.desc()};
             case OPEN_DATE_ASC -> new OrderSpecifier<?>[] {estimateRequest.sheet.openDate.asc().nullsLast(), oldest, estimateRequest.id.asc()};
+            case QUOTED_DESC -> new OrderSpecifier<?>[] {estimate.quotedAt.desc().nullsLast(), oldest, estimateRequest.id.asc()};
+            case QUOTED_ASC -> new OrderSpecifier<?>[] {estimate.quotedAt.asc().nullsLast(), oldest, estimateRequest.id.asc()};
         };
     }
 
