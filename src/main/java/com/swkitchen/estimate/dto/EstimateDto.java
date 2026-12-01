@@ -349,20 +349,23 @@ public class EstimateDto {
             String staffName,
             int quantity,
             boolean editable,
+            // 내가 맡은 견적 (화면의 "(나)")
+            boolean mine,
             String storeName,
             String regionSido,
             String regionSigungu,
             LocalDateTime createdAt) {
 
-        public static ReservationResponse of(ReservationRow row, boolean editable) {
+        public static ReservationResponse of(ReservationRow row, boolean editable, boolean mine) {
             if (!editable) {
-                return new ReservationResponse(row.estimateRequestId(), row.staffName(), row.quantity(), false, null, null, null, null);
+                return new ReservationResponse(row.estimateRequestId(), row.staffName(), row.quantity(), false, mine, null, null, null, null);
             }
             return new ReservationResponse(
                 row.estimateRequestId(),
                 row.staffName(),
                 row.quantity(),
                 true,
+                mine,
                 row.storeName(),
                 row.regionSido(),
                 row.regionSigungu(),

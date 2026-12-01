@@ -264,7 +264,10 @@ public class EstimateService {
         boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
 
         return requestRepository.findReservations(optionId).stream()
-            .map(row -> EstimateDto.ReservationResponse.of(row, admin || row.staffId().equals(staffId)))
+            .map(row -> {
+                boolean mine = row.staffId().equals(staffId);
+                return EstimateDto.ReservationResponse.of(row, admin || mine, mine);
+            })
             .toList();
     }
 

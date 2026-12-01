@@ -321,13 +321,16 @@ class EstimateCompleteControllerTest {
             .andExpect(jsonPath("$.data[0].estimateRequestId").value(request.getId()))
             .andExpect(jsonPath("$.data[0].quantity").value(2))
             .andExpect(jsonPath("$.data[0].editable").value(true))
+            .andExpect(jsonPath("$.data[0].mine").value(true))
             .andExpect(jsonPath("$.data[0].storeName").value("한끼식당 광주점"))
             .andExpect(jsonPath("$.data[1].staffName").value("최담당"))
             .andExpect(jsonPath("$.data[1].editable").value(false))
+            .andExpect(jsonPath("$.data[1].mine").value(false))
             .andExpect(jsonPath("$.data[1].storeName").doesNotExist())
             .andExpect(jsonPath("$.data[1].createdAt").doesNotExist());
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(admin)))
-            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)));
+            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)))
+            .andExpect(jsonPath("$.data[*].mine").value(contains(false, false)));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
             .andExpect(status().isForbidden());
     }
