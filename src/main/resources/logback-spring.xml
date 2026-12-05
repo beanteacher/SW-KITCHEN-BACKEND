@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Spring Boot 기본 화면 로그는 그대로 두고, 따로 챙길 기록만 파일을 나눈다 -->
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+  <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+  <springProperty name="LOG_DIR" source="logging.file.path" defaultValue="logs"/>
+
+  <!-- DB 에서는 지웠는데 저장소(S3)에서 지우지 못한 파일. 한 줄이 파일 하나이고, 이 키들을 보고 S3 에서 지운다 -->
+  <appender name="FILE_DELETE_FAILURE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_DIR}/file-delete-failures.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/file-delete-failures.%d{yyyy-MM}.log</fileNamePattern>
+      <maxHistory>24</maxHistory>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%d{yyyy-MM-dd HH:mm:ss} %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <!-- 화면 로그에도 함께 나간다 -->
+  <logger name="com.swkitchen.common.storage.FileDeleteFailureLogger" level="INFO">
+    <appender-ref ref="FILE_DELETE_FAILURE"/>
+  </logger>
+
+  <root level="INFO">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

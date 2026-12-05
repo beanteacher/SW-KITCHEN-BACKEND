@@ -3,6 +3,7 @@ package com.swkitchen.common.storage;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import java.util.Arrays;
+import java.util.Optional;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -25,16 +26,21 @@ public enum ImageType {
     private final String contentType;
 
     public static ImageType detect(byte[] content) {
+        return find(content).orElseThrow(() -> new AppException(ErrorCode.IMAGE_INVALID_TYPE));
+    }
+
+    /** 이미지가 아니면 비어 있다. 이미지 말고 다른 형식도 받는 곳(견적 첨부)이 쓴다 */
+    public static Optional<ImageType> find(byte[] content) {
         if (startsWith(content, 0, JPG_HEAD)) {
-            return JPG;
+            return Optional.of(JPG);
         }
         if (startsWith(content, 0, PNG_HEAD)) {
-            return PNG;
+            return Optional.of(PNG);
         }
         if (startsWith(content, 0, RIFF) && startsWith(content, 8, WEBP_MARK)) {
-            return WEBP;
+            return Optional.of(WEBP);
         }
-        throw new AppException(ErrorCode.IMAGE_INVALID_TYPE);
+        return Optional.empty();
     }
 
     private static boolean startsWith(byte[] content, int offset, byte[] head) {

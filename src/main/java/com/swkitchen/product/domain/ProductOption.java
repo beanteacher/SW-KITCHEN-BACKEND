@@ -99,6 +99,11 @@ public class ProductOption {
         return stockQty == null ? null : stockQty - reservedQty;
     }
 
+    /** 견적에 잡아 두거나(+) 되돌린다(-). 보이는 수량을 넘는지는 부르는 쪽이 본다 */
+    public void changeReservedQty(int delta) {
+        this.reservedQty += delta;
+    }
+
     /** 상품 코드·잡아 둔 수량은 바꾸지 않는다 */
     public void change(String modelName, Dimensions dimensions, Price price, Integer stockQty, String mainImageKey) {
         this.modelName = modelName;

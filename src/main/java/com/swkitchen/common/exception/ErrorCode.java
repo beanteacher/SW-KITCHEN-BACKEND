@@ -62,6 +62,26 @@ public enum ErrorCode {
     // 확장자가 아니라 파일 앞부분으로 형식을 본다
     IMAGE_INVALID_TYPE(HttpStatus.BAD_REQUEST, "JPG·PNG·WEBP 이미지만 올릴 수 있습니다."),
     IMAGE_TOO_LARGE(HttpStatus.BAD_REQUEST, "이미지는 10MB 까지 올릴 수 있습니다."),
+    FILE_INVALID_TYPE(HttpStatus.BAD_REQUEST, "JPG·PNG·WEBP 사진과 PDF 만 올릴 수 있습니다."),
+    FILE_TOO_LARGE(HttpStatus.BAD_REQUEST, "파일은 20MB 까지 올릴 수 있습니다."),
+    // 요청서에 넣은 첨부 키가 저장소에 없거나 다른 계정이 올린 것이다
+    FILE_NOT_FOUND(HttpStatus.BAD_REQUEST, "첨부 파일을 다시 올려 주세요."),
+    // 다른 고객의 견적도 같은 답을 줘서 있는지 알리지 않는다
+    ESTIMATE_NOT_FOUND(HttpStatus.NOT_FOUND, "견적을 찾을 수 없습니다."),
+    // 고객이 고치면서 뺀 첨부를 예전 주소로 열 때도 난다
+    ESTIMATE_FILE_NOT_FOUND(HttpStatus.NOT_FOUND, "첨부 파일을 찾을 수 없습니다."),
+    // 고객이 요청서를 고치는 사이 담당자가 맡았을 때도 난다
+    ESTIMATE_ALREADY_ASSIGNED(HttpStatus.CONFLICT, "담당자가 확인을 시작해 고칠 수 없습니다. 담당자에게 연락해 주세요."),
+    ESTIMATE_NOT_EDITABLE(HttpStatus.CONFLICT, "지금 상태에서는 할 수 없습니다."),
+    // 수정 화면을 연 뒤 다른 곳에서 먼저 저장했다. 화면은 다시 불러온다
+    // 관리자는 해당 없다
+    ESTIMATE_NOT_ASSIGNED_TO_ME(HttpStatus.FORBIDDEN, "다른 담당자가 맡은 견적입니다."),
+    ESTIMATE_MODIFIED(HttpStatus.CONFLICT, "다른 곳에서 먼저 수정했습니다. 다시 불러와 주세요."),
+    // errors 에 모자란 품목 줄과 이 견적이 가질 수 있는 수량을 담는다
+    ESTIMATE_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자란 품목이 있습니다."),
+    ESTIMATE_ITEM_NOT_IN_ESTIMATE(HttpStatus.BAD_REQUEST, "이 견적서의 품목이 아닙니다."),
+    // 품목을 넣는 사이 제품 옵션이 지워졌다
+    OPTION_NOT_FOUND(HttpStatus.BAD_REQUEST, "제품 옵션을 찾을 수 없습니다. 다시 골라 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

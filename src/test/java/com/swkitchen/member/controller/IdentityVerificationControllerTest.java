@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.swkitchen.TestcontainersConfig;
+import com.swkitchen.common.config.KoreaTimeZoneConfig;
 import com.swkitchen.common.identity.IdentityVerifier;
 import com.swkitchen.common.identity.VerifiedPerson;
 import com.swkitchen.common.security.CryptoUtil;
@@ -120,7 +121,7 @@ class IdentityVerificationControllerTest {
     @Test
     @DisplayName("가입 목적이면 오늘 만 14세가 된 사람은 받고, 하루 모자라면 400 UNDER_AGE. 찾기 목적은 나이를 보지 않는다")
     void underAge() throws Exception {
-        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Seoul"));
+        LocalDate today = LocalDate.now(KoreaTimeZoneConfig.ZONE);
         given(identityVerifier.fetch("iv-14")).willReturn(Optional.of(
             MemberFixtures.person("iv-14", "ci-a", today.minusYears(14))));
         given(identityVerifier.fetch("iv-13")).willReturn(Optional.of(

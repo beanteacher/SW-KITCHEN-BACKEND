@@ -1,0 +1,415 @@
+package com.swkitchen.estimate.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import com.swkitchen.TestcontainersConfig;
+import com.swkitchen.category.domain.Category;
+import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.common.security.JwtProvider;
+import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.estimate.domain.BusinessType;
+import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.domain.EstimateRequestFile;
+import com.swkitchen.estimate.domain.GasType;
+import com.swkitchen.estimate.domain.KitchenSpec;
+import com.swkitchen.estimate.domain.RequestSheet;
+import com.swkitchen.estimate.domain.StoreState;
+import com.swkitchen.estimate.repository.EstimateRequestFileRepository;
+import com.swkitchen.estimate.repository.EstimateRequestRepository;
+import com.swkitchen.estimate.service.EstimateService;
+import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.Role;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.product.domain.Dimensions;
+import com.swkitchen.product.domain.DiscountType;
+import com.swkitchen.product.domain.Price;
+import com.swkitchen.product.domain.Product;
+import com.swkitchen.product.domain.ProductOption;
+import com.swkitchen.product.domain.SalesType;
+import com.swkitchen.product.repository.ProductOptionRepository;
+import com.swkitchen.product.repository.ProductRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.servlet.http.Cookie;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfig.class)
+@Transactional
+class EstimateCompleteControllerTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    AccountRepository accountRepository;
+
+    @Autowired
+    EstimateRequestRepository requestRepository;
+
+    @Autowired
+    CategoryRepository categoryRepository;
+
+    @Autowired
+    ProductRepository productRepository;
+
+    @Autowired
+    ProductOptionRepository optionRepository;
+
+    @Autowired
+    JwtProvider jwtProvider;
+
+    @Autowired
+    EstimateService estimateService;
+
+    @Autowired
+    EstimateRequestFileRepository fileRepository;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager em;
+
+    Account x;
+    Account y;
+    Account kim;
+    EstimateRequest request;
+    ProductOption workTable;
+    ProductOption fridge;
+
+    // 박담당(X)이 맡은 김주방의 견적. 재고품 작업대는 3개 있고, 신제품 냉장고는 재고를 세지 않는다
+    @BeforeEach
+    void setUp() throws Exception {
+        x = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
+        x.changeStaffPhone("01055556666");
+        y = accountRepository.save(Account.create("staff02", "hash", "최담당", Role.STAFF));
+        kim = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
+        request = requestRepository.save(EstimateRequest.create(kim, sheet()));
+
+        Category top = categoryRepository.save(Category.create(null, "작업대·싱크", "WS", 1));
+        Category table = categoryRepository.save(Category.create(top, "작업대", "WT", 1));
+        Product stock = productRepository.save(
+            Product.create(table, "스텐 작업대", SalesType.STOCK, "대성", "국산", "강직도 좋은 스텐 작업대", "WSWT-00016"));
+        workTable = optionRepository.save(ProductOption.create(
+            stock,
+            null,
+            new Dimensions(1500, 600, 800),
+            Price.of(320_000, DiscountType.NONE, null),
+            3,
+            "products/a.jpg"));
+        Product brandNew = productRepository.save(
+            Product.create(table, "업소용 냉장고", SalesType.NEW, "대성", "국산", "45박스", "WSWT-00017"));
+        fridge = optionRepository.save(ProductOption.create(
+            brandNew,
+            "DS-45",
+            new Dimensions(1260, 800, 1900),
+            Price.of(1_800_000, DiscountType.NONE, null),
+            null,
+            "products/b.jpg"));
+        em.flush();
+        em.clear();
+        mvc.perform(post("/api/v1/admin/estimate/{id}/assign", request.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("처음 완료하면 견적 완료 상태가 되고, 품목은 품명·규격순 번호를 받고, 재고품만 잡아 둔다. 고객 상세에 견적서가 보인다")
+    void firstComplete() throws Exception {
+        String items = """
+            [ { "productOptionId": %d, "quantity": 2 },
+              { "itemType": "CUSTOM", "itemName": "맞춤 싱크대", "spec": "2400*700*850", "quantity": 1, "unitPrice": 1200000 },
+              { "productOptionId": %d, "quantity": 1, "unitPrice": 1 } ]
+            """.formatted(workTable.getId(), fridge.getId());
+
+        complete(x, null, items)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("QUOTED"))
+            .andExpect(jsonPath("$.data.estimate.totalAmount").value(640_000 + 1_200_000 + 1_800_000))
+            .andExpect(jsonPath("$.data.estimate.revisedAt").doesNotExist())
+            .andExpect(jsonPath("$.data.estimate.items[*].itemName").value(contains("맞춤 싱크대", "스텐 작업대", "업소용 냉장고")))
+            .andExpect(jsonPath("$.data.estimate.items[*].lineNo").value(contains(1, 2, 3)))
+            .andExpect(jsonPath("$.data.estimate.items[1].unitPrice").value(320_000))
+            .andExpect(jsonPath("$.data.estimate.items[1].spec").value("1500*600*800"))
+            .andExpect(jsonPath("$.data.estimate.items[2].unitPrice").value(1_800_000));
+
+        assertThat(reservedQty(workTable)).isEqualTo(2);
+        assertThat(reservedQty(fridge)).isZero();
+        mvc.perform(get("/api/v1/estimate/{id}", request.getId()).cookie(accessToken(kim)))
+            .andExpect(jsonPath("$.data.assignedAt").exists())
+            .andExpect(jsonPath("$.data.staffName").value("박담당"))
+            .andExpect(jsonPath("$.data.staffPhone").value("01055556666"))
+            .andExpect(jsonPath("$.data.estimate.hasCustomItem").value(true))
+            .andExpect(jsonPath("$.data.estimate.staffName").value("박담당"))
+            .andExpect(jsonPath("$.data.estimate.items[1].productCode").doesNotExist())
+            .andExpect(jsonPath("$.data.estimate.items[1].amount").value(640_000));
+    }
+
+    @Test
+    @DisplayName("다시 완료하면 남긴 품목은 번호와 고정 단가를 그대로 두고 수량만 바꾸며, 잡아 둔 수량은 차이만큼 바뀌고 수정일이 찍힌다")
+    void reComplete() throws Exception {
+        String first = complete(x, null, """
+            [ { "productOptionId": %d, "quantity": 2 },
+              { "itemType": "CUSTOM", "itemName": "맞춤 싱크대", "spec": "2400*700*850", "quantity": 1, "unitPrice": 1200000 } ]
+            """.formatted(workTable.getId()))
+            .andReturn().getResponse().getContentAsString();
+        String quotedAt = JsonPath.read(first, "$.data.estimate.quotedAt");
+        Integer tableItemId = JsonPath.read(first, "$.data.estimate.items[1].id");
+        // 그사이 판매가가 올랐다
+        jdbc.update("UPDATE product_option SET list_price = 350000, sale_price = 350000 WHERE id = ?", workTable.getId());
+        em.clear();
+
+        String second = complete(x, quotedAt, """
+            [ { "id": %d, "quantity": 1, "unitPrice": 1 },
+              { "itemType": "CUSTOM", "itemName": "가스 배관", "spec": "현장 시공", "quantity": 1, "unitPrice": 300000 } ]
+            """.formatted(tableItemId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.estimate.quotedAt").value(quotedAt))
+            .andExpect(jsonPath("$.data.estimate.revisedAt").exists())
+            .andExpect(jsonPath("$.data.estimate.items[*].itemName").value(contains("가스 배관", "스텐 작업대")))
+            .andExpect(jsonPath("$.data.estimate.items[1].id").value(tableItemId))
+            .andExpect(jsonPath("$.data.estimate.items[1].unitPrice").value(320_000))
+            .andExpect(jsonPath("$.data.estimate.items[1].salePrice").value(350_000))
+            .andExpect(jsonPath("$.data.estimate.totalAmount").value(320_000 + 300_000))
+            .andReturn().getResponse().getContentAsString();
+
+        assertThat(reservedQty(workTable)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_item", Integer.class)).isEqualTo(2);
+
+        // 다음 화면은 이번 수정일로 연다. 같은 값을 보내면 다시 완료된다. 응답 시각에는 +09:00 이 붙어 있다
+        String revisedAt = JsonPath.read(second, "$.data.estimate.revisedAt");
+        assertThat(revisedAt).endsWith("+09:00");
+        complete(x, revisedAt, "[ { \"id\": %d, \"quantity\": 1 } ]".formatted(tableItemId))
+            .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("화면을 연 뒤 다른 사람이 먼저 완료했으면 409 ESTIMATE_MODIFIED 이고 덮어쓰지 않는다")
+    void modified() throws Exception {
+        Account admin = accountRepository.save(Account.create("admin01", "hash", "관리자", Role.ADMIN));
+        String items = "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId());
+        // 담당자와 관리자가 둘 다 견적서가 없을 때 화면을 열었고, 관리자가 먼저 완료했다
+        complete(admin, null, items).andExpect(status().isOk());
+
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 3 } ]".formatted(workTable.getId()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_MODIFIED"));
+        assertThat(reservedQty(workTable)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("재고품 수량이 모자라면 409 ESTIMATE_STOCK_SHORT 와 남은 수량을 주고 아무것도 저장하지 않는다")
+    void stockShort() throws Exception {
+        complete(x, null, """
+            [ { "productOptionId": %d, "quantity": 2 },
+              { "productOptionId": %d, "quantity": 2 } ]
+            """.formatted(workTable.getId(), workTable.getId()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_STOCK_SHORT"))
+            .andExpect(jsonPath("$.errors[*].field").value(contains("items[0].quantity", "items[1].quantity")))
+            .andExpect(jsonPath("$.errors[0].message").value("남은 수량 3"));
+
+        assertThat(reservedQty(workTable)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM estimate_request", String.class)).isEqualTo("ASSIGNED");
+    }
+
+    @Test
+    @DisplayName("다른 담당자는 403, 없는 옵션은 400 OPTION_NOT_FOUND, 남의 품목 번호는 400, 주문제작품 칸이 비면 400 이다")
+    void invalid() throws Exception {
+        complete(y, null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId()))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
+        complete(x, null, "[ { \"productOptionId\": 999999, \"quantity\": 1 } ]")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("OPTION_NOT_FOUND"))
+            .andExpect(jsonPath("$.errors[0].field").value("items[0].productOptionId"));
+        complete(x, null, "[ { \"id\": 999999, \"quantity\": 1 } ]")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_ITEM_NOT_IN_ESTIMATE"));
+        complete(x, null, "[ { \"itemType\": \"CUSTOM\", \"itemName\": \"맞춤 싱크대\", \"quantity\": 1 } ]")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        complete(x, null, "[]")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    @DisplayName("견적 요청·취소 상태에서는 409 ESTIMATE_NOT_EDITABLE 이다. 고객이 견적 완료 뒤 취소하면 잡아 둔 수량이 돌아온다")
+    void notEditableAndCancel() throws Exception {
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 2 } ]".formatted(workTable.getId()))
+            .andExpect(status().isOk());
+        assertThat(reservedQty(workTable)).isEqualTo(2);
+
+        mvc.perform(post("/api/v1/estimate/{id}/cancel", request.getId()).cookie(accessToken(kim)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.estimate.totalAmount").value(640_000));
+        em.clear();
+
+        assertThat(reservedQty(workTable)).isZero();
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId()))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+
+        EstimateRequest requested = requestRepository.save(EstimateRequest.create(accountRepository.getReferenceById(kim.getId()), sheet()));
+        em.flush();
+        mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", requested.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId())))
+                .cookie(accessToken(x)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+    }
+
+    @Test
+    @DisplayName("담당자가 견적 완료 뒤 취소해도 잡아 둔 수량이 돌아온다")
+    void cancelByStaffReleases() throws Exception {
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 3 } ]".formatted(workTable.getId()))
+            .andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+        em.clear();
+
+        assertThat(reservedQty(workTable)).isZero();
+    }
+
+    @Test
+    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다")
+    void reservations() throws Exception {
+        complete(x, null, """
+            [ { "productOptionId": %d, "quantity": 1 }, { "productOptionId": %d, "quantity": 1 } ]
+            """.formatted(workTable.getId(), workTable.getId())).andExpect(status().isOk());
+        EstimateRequest ysRequest = requestRepository.save(EstimateRequest.create(accountRepository.getReferenceById(kim.getId()), sheet()));
+        em.flush();
+        mvc.perform(post("/api/v1/admin/estimate/{id}/assign", ysRequest.getId()).cookie(accessToken(y)));
+        em.clear();
+        mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", ysRequest.getId())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body(null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId())))
+                .cookie(accessToken(y)))
+            .andExpect(status().isOk());
+        Account admin = accountRepository.save(Account.create("admin01", "hash", "관리자", Role.ADMIN));
+        em.flush();
+        em.clear();
+
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(2))
+            .andExpect(jsonPath("$.data[0].estimateRequestId").value(request.getId()))
+            .andExpect(jsonPath("$.data[0].quantity").value(2))
+            .andExpect(jsonPath("$.data[0].editable").value(true))
+            .andExpect(jsonPath("$.data[0].mine").value(true))
+            .andExpect(jsonPath("$.data[0].storeName").value("한끼식당 광주점"))
+            .andExpect(jsonPath("$.data[1].staffName").value("최담당"))
+            .andExpect(jsonPath("$.data[1].editable").value(false))
+            .andExpect(jsonPath("$.data[1].mine").value(false))
+            .andExpect(jsonPath("$.data[1].storeName").doesNotExist())
+            .andExpect(jsonPath("$.data[1].createdAt").doesNotExist());
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(admin)))
+            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)))
+            .andExpect(jsonPath("$.data[*].mine").value(contains(false, false)));
+        mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("탈퇴 정리: 주문 완료가 아닌 견적과 견적서·품목·첨부를 지우고 잡아 둔 수량을 되돌린다. 주문 완료 견적은 남긴다")
+    void deleteForWithdrawal() throws Exception {
+        complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 2 } ]".formatted(workTable.getId()))
+            .andExpect(status().isOk());
+        Account customer = accountRepository.getReferenceById(kim.getId());
+        EstimateRequest requested = requestRepository.save(EstimateRequest.create(customer, sheet()));
+        fileRepository.save(EstimateRequestFile.create(requested, "estimates/00000000-0000-0000-0000-000000000000.pdf", "평면도.pdf", 10, 1));
+        EstimateRequest ordered = requestRepository.save(EstimateRequest.create(customer, sheet()));
+        em.flush();
+        // 주문 기능이 아직 없어 상태를 직접 바꾼다
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_id = ? WHERE id = ?", x.getId(), ordered.getId());
+        em.clear();
+
+        estimateService.deleteForWithdrawal(kim.getId());
+        em.flush();
+        em.clear();
+
+        assertThat(jdbc.queryForList("SELECT id FROM estimate_request", Long.class)).containsExactly(ordered.getId());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_item", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_request_file", Integer.class)).isZero();
+        assertThat(reservedQty(workTable)).isZero();
+    }
+
+    // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
+    private ResultActions complete(Account account, String basedOn, String items) throws Exception {
+        em.flush();
+        em.clear();
+        ResultActions result = mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", request.getId())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body(basedOn, items))
+            .cookie(accessToken(account)));
+        em.flush();
+        em.clear();
+        return result;
+    }
+
+    private int reservedQty(ProductOption option) {
+        return jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, option.getId());
+    }
+
+    private static String body(String basedOn, String items) {
+        String based = basedOn == null ? "null" : "\"" + basedOn + "\"";
+        return """
+            {
+              "basedOn": %s,
+              "storeArea": 25.0, "kitchenArea": 7.0, "gasType": "LNG", "powerType": "THREE",
+              "zipCode": "12773", "address": "경기 광주시 오포읍 문형산길 00", "addressDetail": "1층",
+              "deliveryDate": "2026-12-10", "staffComment": "현장을 보니 주방이 조금 넓습니다.",
+              "items": %s
+            }
+            """.formatted(based, items);
+    }
+
+    private static RequestSheet sheet() {
+        return RequestSheet.of(
+            BusinessType.KOREAN,
+            StoreState.NEW,
+            "한끼식당 광주점",
+            null,
+            null,
+            Address.of("12773", "경기 광주시 오포읍 문형산길 00", "1층"),
+            "경기",
+            "광주시",
+            "1",
+            false,
+            null,
+            KitchenSpec.of(new BigDecimal("25.0"), new BigDecimal("6.5"), GasType.LNG, null),
+            "4구 레인지가 필요합니다.",
+            LocalDateTime.of(2026, 11, 20, 15, 0),
+            null);
+    }
+
+    private Cookie accessToken(Account account) {
+        return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+}

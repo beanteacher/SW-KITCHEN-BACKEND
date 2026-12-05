@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class SignupDto {
@@ -41,13 +41,13 @@ public class SignupDto {
     }
 
     // 소셜로만 가입했으면 userId 가 null. 본인확인한 본인에게만 보여주므로 아이디를 가리지 않는다
-    public record FindIdResponse(String userId, List<SocialProvider> linkedProviders, OffsetDateTime createdAt) {
+    public record FindIdResponse(String userId, List<SocialProvider> linkedProviders, LocalDateTime createdAt) {
 
         public static FindIdResponse from(Account account) {
             return new FindIdResponse(
                 account.getUserId(),
                 account.getSocialAccounts().stream().map(SocialAccount::getProvider).toList(),
-                account.getCreatedAt().atZone(MemberDto.ZONE).toOffsetDateTime());
+                account.getCreatedAt());
         }
     }
 

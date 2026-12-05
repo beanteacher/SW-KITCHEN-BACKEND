@@ -2,10 +2,12 @@ package com.swkitchen.product.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.product.domain.DiscountType;
@@ -227,10 +229,15 @@ class ProductServiceTest {
 
         assertThat(updateError(created.id(), request(SalesType.STOCK, List.of(existing(free, 1500, 5, List.of())))))
             .isEqualTo(ErrorCode.OPTION_IN_USE);
-        assertThat(updateError(created.id(), request(SalesType.STOCK, List.of(
-            existing(reserved, 1200, 1, List.of()),
-            existing(free, 1500, 5, List.of())))))
-            .isEqualTo(ErrorCode.STOCK_BELOW_RESERVED);
+        assertThatThrownBy(() -> productService.update(created.id(), request(SalesType.STOCK, List.of(
+                existing(reserved, 1200, 1, List.of()),
+                existing(free, 1500, 5, List.of())))))
+            .isInstanceOfSatisfying(AppException.class, e -> {
+                assertThat(e.getErrorCode()).isEqualTo(ErrorCode.STOCK_BELOW_RESERVED);
+                assertThat(e.getErrors())
+                    .extracting(ErrorResponse.FieldError::field, ErrorResponse.FieldError::message)
+                    .containsExactly(tuple("options[0].stockQty", "잡아 둔 수량 2"));
+            });
         assertThat(updateError(created.id(), request(SalesType.NEW, List.of(
             existing(reserved, 1200, null, List.of()),
             existing(free, 1500, null, List.of())))))

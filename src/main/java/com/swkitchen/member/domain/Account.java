@@ -1,6 +1,8 @@
 package com.swkitchen.member.domain;
 
+import com.swkitchen.common.security.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -48,6 +50,11 @@ public class Account {
     @Column(nullable = false, length = 10)
     private AccountStatus status;
 
+    // 직원 연락처(개인 휴대폰). 견적서에 담당자 이름과 함께 보인다. 비워 둘 수 있다
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "staff_phone_enc", length = 100)
+    private String staffPhone;
+
     @Column(nullable = false)
     private int loginFailCount;
 
@@ -87,6 +94,10 @@ public class Account {
 
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
+    }
+
+    public void changeStaffPhone(String staffPhone) {
+        this.staffPhone = staffPhone;
     }
 
     public void changeRole(Role role) {

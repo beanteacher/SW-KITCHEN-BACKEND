@@ -34,6 +34,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -66,6 +67,9 @@ class MyPageControllerTest {
 
     @Autowired
     EntityManager em;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     @MockitoBean
     IdentityVerifier identityVerifier;
@@ -159,8 +163,14 @@ class MyPageControllerTest {
     }
 
     @Test
-    @DisplayName("탈퇴: 비밀번호가 틀리면 400 PASSWORD_MISMATCH, 맞으면 계정·본인확인 정보·소셜 연결을 지우고 쿠키를 지운다")
+    @DisplayName("탈퇴: 비밀번호가 틀리면 400 PASSWORD_MISMATCH, 맞으면 계정·본인확인 정보·소셜 연결·견적을 지우고 쿠키를 지운다")
     void withdraw() throws Exception {
+        // 견적이 있어도 탈퇴된다 (견적이 계정을 가리킨다)
+        jdbc.update("""
+            INSERT INTO estimate_request (customer_id, status, business_type, zip_code, address, address_detail, region_sido,
+              store_state, store_area, kitchen_area, gas_type, requirement, floor, has_elevator, custom_agreed_at, created_at, updated_at)
+            VALUES (?, 'REQUESTED', 'KOREAN', '12773', '경기 광주시', '1층', '경기', 'NEW', 25.0, 6.5, 'LNG', '4구 레인지', '1', FALSE, NOW(), NOW(), NOW())
+            """, kim.getId());
         withdraw(kim, "wrong-pass")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("PASSWORD_MISMATCH"));
@@ -174,6 +184,7 @@ class MyPageControllerTest {
 
         assertThat(accountRepository.findById(kim.getId())).isEmpty();
         assertThat(accountIdentityRepository.findById(kim.getId())).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_request", Integer.class)).isZero();
         assertThat(socialAccountRepository.findAll()).noneMatch(s -> s.getProviderUserId().equals("3021457788"));
     }
 

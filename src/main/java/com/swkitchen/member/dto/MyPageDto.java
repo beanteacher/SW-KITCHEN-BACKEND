@@ -7,7 +7,7 @@ import com.swkitchen.member.domain.SocialAccount;
 import com.swkitchen.member.domain.SocialProvider;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public class MyPageDto {
@@ -23,7 +23,7 @@ public class MyPageDto {
             List<SocialProvider> linkedProviders,
             boolean marketingAgreed,
             boolean hasPassword,
-            OffsetDateTime createdAt) {
+            LocalDateTime createdAt) {
 
         public static MeResponse of(Account account, AccountIdentity identity) {
             return new MeResponse(
@@ -34,7 +34,7 @@ public class MyPageDto {
                 account.getSocialAccounts().stream().map(SocialAccount::getProvider).toList(),
                 identity.isMarketingAgreed(),
                 account.getPasswordHash() != null,
-                account.getCreatedAt().atZone(MemberDto.ZONE).toOffsetDateTime());
+                account.getCreatedAt());
         }
     }
 

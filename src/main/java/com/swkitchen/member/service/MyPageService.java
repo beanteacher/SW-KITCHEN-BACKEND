@@ -4,6 +4,7 @@ import com.swkitchen.auth.service.AuthService;
 import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.VerificationPurpose;
@@ -28,6 +29,7 @@ public class MyPageService {
     private final SocialAccountRepository socialAccountRepository;
     private final IdentityVerificationService identityVerificationService;
     private final AuthService authService;
+    private final EstimateService estimateService;
 
     @Transactional(readOnly = true)
     public MyPageDto.MeResponse me(Long accountId) {
@@ -68,6 +70,7 @@ public class MyPageService {
         }
 
         authService.logoutAll(accountId);
+        estimateService.deleteForWithdrawal(accountId);
         socialAccountRepository.deleteByAccountId(accountId);
         accountIdentityRepository.deleteById(accountId);
         accountRepository.delete(account);

@@ -65,4 +65,6 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 운영은 켜질 때 한국 시각으로 정한다(KoreaTimeZoneConfig). 테스트도 CI 서버 시간대(UTC)와 상관없이 같게 둔다
+    systemProperty 'user.timezone', 'Asia/Seoul'
 }

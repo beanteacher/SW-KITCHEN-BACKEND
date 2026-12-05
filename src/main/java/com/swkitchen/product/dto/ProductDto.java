@@ -1,6 +1,9 @@
 package com.swkitchen.product.dto;
 
+import static com.swkitchen.common.validation.StorageKey.Kind.PRODUCT_IMAGE;
+
 import com.swkitchen.category.domain.Category;
+import com.swkitchen.common.validation.StorageKey;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Material;
@@ -14,7 +17,6 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Comparator;
 import java.util.List;
@@ -25,8 +27,6 @@ import org.hibernate.validator.constraints.Range;
 
 public class ProductDto {
 
-    private static final String IMAGE_KEY = "^products/[0-9a-f-]{36}\\.(jpg|png|webp)$";
-    private static final String IMAGE_KEY_MESSAGE = "이미지 키 형식이 맞지 않습니다.";
 
     // ── API 요청·응답 (Request / Response) ──
 
@@ -44,9 +44,9 @@ public class ProductDto {
             @Size(max = 30, message = "사양은 30줄까지입니다.")
             List<@NotNull(message = "사양이 비었습니다.") @Valid SpecRequest> specs,
             @Size(max = 10, message = "추가 이미지는 10장까지입니다.")
-            List<@NotNull(message = IMAGE_KEY_MESSAGE) @Pattern(regexp = IMAGE_KEY, message = IMAGE_KEY_MESSAGE) String> imageKeys,
+            List<@NotNull(message = StorageKey.IMAGE_MESSAGE) @StorageKey(PRODUCT_IMAGE) String> imageKeys,
             @Size(max = 20, message = "상세 이미지는 20장까지입니다.")
-            List<@NotNull(message = IMAGE_KEY_MESSAGE) @Pattern(regexp = IMAGE_KEY, message = IMAGE_KEY_MESSAGE) String> detailImageKeys,
+            List<@NotNull(message = StorageKey.IMAGE_MESSAGE) @StorageKey(PRODUCT_IMAGE) String> detailImageKeys,
             @NotEmpty(message = "옵션을 1개 이상 넣어 주세요.") @Size(max = 99, message = "옵션은 99개까지입니다.")
             List<@NotNull(message = "옵션이 비었습니다.") @Valid OptionRequest> options) {
     }
@@ -70,9 +70,9 @@ public class ProductDto {
             @NotNull(message = "할인 방식을 골라 주세요.") DiscountType discountType,
             Integer discountValue,
             @Range(max = 99_999, message = "재고는 0~99,999개입니다.") Integer stockQty,
-            @NotNull(message = "대표 이미지를 올려 주세요.") @Pattern(regexp = IMAGE_KEY, message = IMAGE_KEY_MESSAGE) String mainImageKey,
+            @NotNull(message = "대표 이미지를 올려 주세요.") @StorageKey(PRODUCT_IMAGE) String mainImageKey,
             @Size(max = 10, message = "옵션 추가 이미지는 10장까지입니다.")
-            List<@NotNull(message = IMAGE_KEY_MESSAGE) @Pattern(regexp = IMAGE_KEY, message = IMAGE_KEY_MESSAGE) String> imageKeys) {
+            List<@NotNull(message = StorageKey.IMAGE_MESSAGE) @StorageKey(PRODUCT_IMAGE) String> imageKeys) {
 
         public Dimensions toDimensions() {
             return new Dimensions(widthMm, depthMm, heightMm);
@@ -397,11 +397,14 @@ public class ProductDto {
         }
     }
 
-    // 신제품은 stockQty·visibleQty 가 null
+    // 신제품은 stockQty·visibleQty 가 null. 화면은 가로·깊이·높이를 이어 붙여 규격으로 보인다
     public record AdminSummaryOptionResponse(
             Long id,
             String productCode,
             String modelName,
+            int widthMm,
+            int depthMm,
+            int heightMm,
             int salePrice,
             Integer stockQty,
             int reservedQty,
@@ -412,6 +415,9 @@ public class ProductDto {
                 option.getId(),
                 option.getProductCode(),
                 option.getModelName(),
+                option.getDimensions().widthMm(),
+                option.getDimensions().depthMm(),
+                option.getDimensions().heightMm(),
                 option.getPrice().getSalePrice(),
                 option.getStockQty(),
                 option.getReservedQty(),
