@@ -1,0 +1,26 @@
+package com.swkitchen.order.domain;
+
+import java.util.EnumSet;
+import java.util.Set;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+/** 주문 상태. 고객과 직원에게 같은 이름으로 보인다 */
+@Getter
+@RequiredArgsConstructor
+public enum OrderStatus {
+
+    PAYMENT_PENDING(""),   // 카드 결제 창이 열려 있다. 목록에 나오지 않는다
+    EXPIRED(""),           // 결제 창을 닫았거나 10분 안에 끝내지 않았다. 목록에 나오지 않는다
+    AWAITING_DEPOSIT("입금 대기"),
+    PAID("결제 완료"),
+    READY("배송 준비 완료"),
+    SHIPPING("배송 중"),
+    DELIVERED("배송 완료"),
+    CANCELED("주문 취소");
+
+    /** 고객·직원에게 보이지 않는 결제 시도 상태. 주문 번호가 없다 */
+    public static final Set<OrderStatus> HIDDEN = EnumSet.of(PAYMENT_PENDING, EXPIRED);
+
+    private final String displayName;
+}
