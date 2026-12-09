@@ -35,8 +35,9 @@ public class EstimateRequest {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "customer_id", nullable = false, updatable = false)
+    // 주문 완료된 견적의 고객이 탈퇴하면 비운다 (주문 기록으로 남긴다)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id")
     private Account customer;
 
     // 견적 요청 상태에서는 비어 있다
@@ -92,6 +93,11 @@ public class EstimateRequest {
     }
 
     // 맡은 뒤에 취소해도 누가 맡았는지 남긴다
+    /** 주문 완료된 견적의 고객이 탈퇴하면 고객 번호만 끊고 견적은 주문 기록으로 남긴다 */
+    public void detachCustomer() {
+        this.customer = null;
+    }
+
     public void cancel(LocalDateTime canceledAt) {
         this.status = EstimateStatus.CANCELED;
         this.canceledAt = canceledAt;
