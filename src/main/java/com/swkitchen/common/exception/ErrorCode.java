@@ -88,6 +88,9 @@ public enum ErrorCode {
     CART_QTY_EXCEEDED(HttpStatus.CONFLICT, "담을 수 있는 수량을 넘었습니다."),
     // 다른 창에서 그 사이 뺐다
     CART_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "장바구니에 없는 상품입니다."),
+    // 다른 고객의 배송지도 같은 답을 줘서 있는지 알리지 않는다
+    ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
+    ADDRESS_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "배송지는 20개까지 저장할 수 있습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
