@@ -93,6 +93,11 @@ public class EstimateRequest {
     }
 
     // 맡은 뒤에 취소해도 누가 맡았는지 남긴다
+    /** 고객이 견적 주문을 결제했다 */
+    public void markOrdered() {
+        this.status = EstimateStatus.ORDERED;
+    }
+
     /** 주문 완료된 견적의 고객이 탈퇴하면 고객 번호만 끊고 견적은 주문 기록으로 남긴다 */
     public void detachCustomer() {
         this.customer = null;

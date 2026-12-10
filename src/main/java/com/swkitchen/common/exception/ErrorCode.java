@@ -99,6 +99,16 @@ public enum ErrorCode {
     ORDER_AMOUNT_CHANGED(HttpStatus.CONFLICT, "주문서를 연 뒤 상품 가격이 바뀌었습니다. 장바구니에서 바뀐 금액을 확인하고 다시 주문해 주세요."),
     // errors 에 모자란 품목 줄(optionIds[i])과 "남은 수량 1" 을 담는다
     ORDER_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자란 상품이 있습니다."),
+    // 다른 고객의 주문이나 보이지 않는 결제 시도도 같은 답을 줘서 있는지 알리지 않는다
+    ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+    // 결제 창에서 취소했거나 결제가 실패했다. 주문은 그대로이고 결제 마감이 지나면 정리된다
+    PAYMENT_NOT_COMPLETED(HttpStatus.BAD_REQUEST, "결제가 끝나지 않았습니다."),
+    // 업체의 결제 금액이 주문 금액과 달라 결제를 취소했다
+    PAYMENT_AMOUNT_MISMATCH(HttpStatus.CONFLICT, "결제 금액이 주문 금액과 달라 결제를 취소했습니다. 다시 주문해 주세요."),
+    // 결제 마감이 지난 뒤 결제가 들어와 취소했다
+    ORDER_PAYMENT_EXPIRED(HttpStatus.CONFLICT, "결제 시간이 지나 취소했습니다. 다시 주문해 주세요."),
+    // 업체를 부르지 못했다. 주문은 바뀌지 않는다
+    PAYMENT_GATEWAY_ERROR(HttpStatus.BAD_GATEWAY, "결제 확인이 늦어지고 있습니다. 잠시 뒤 주문 내역에서 확인해 주세요."),
     // 견적 완료가 아닌 견적, 또는 이미 입금을 기다리는 주문이 있는 견적의 [결제하기]
     ESTIMATE_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 견적입니다."),
     // 고객이 결제 창을 열었거나 입금을 기다리는 견적은 담당자가 견적서를 고칠 수 없다

@@ -1,6 +1,7 @@
 package com.swkitchen.common.exception;
 
 import com.swkitchen.common.dto.ErrorResponse;
+import com.swkitchen.common.payment.PaymentGatewayException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ErrorResponse> handleApp(AppException e) {
         return toResponse(e.getErrorCode(), e.getErrors());
+    }
+
+    /** 결제 업체를 부르지 못했다. 업체 응답에 개인정보가 있을 수 있어 메시지만 남긴다 */
+    @ExceptionHandler(PaymentGatewayException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentGateway(PaymentGatewayException e) {
+        log.warn("결제 업체 호출 실패: {}", e.getMessage());
+        return toResponse(ErrorCode.PAYMENT_GATEWAY_ERROR, null);
     }
 
     /**

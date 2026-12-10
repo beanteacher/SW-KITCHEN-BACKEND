@@ -97,6 +97,17 @@ public class CartService {
         return result(cart, owner);
     }
 
+    /** 장바구니 주문의 결제가 끝나면 주문한 옵션 줄을 그 고객의 장바구니에서 뺀다 */
+    public void removeOrdered(Long customerId, Collection<Long> productOptionIds) {
+        cartRepository.findByAccountId(customerId).ifPresent(cart -> {
+            List<CartItem> ordered = cart.getItems().stream()
+                .filter(item -> productOptionIds.contains(item.getProductOption().getId()))
+                .toList();
+            cartItemRepository.deleteAll(ordered);
+            cart.removeItems(ordered);
+        });
+    }
+
     /**
      * 고객이 로그인하면 비회원 장바구니를 회원 장바구니에 합치고 비회원 장바구니를 지운다.
      * 같은 옵션은 수량을 더하고, 살 수 있는 수량을 넘어도 줄이지 않는다 (장바구니 화면이 줄여 달라고 알린다).

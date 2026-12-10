@@ -113,6 +113,12 @@ public class ProductOption {
         this.reservedQty += delta;
     }
 
+    /** 결제가 끝나 잡아 둔 수량을 판매로 넘긴다. 재고와 잡아 둔 수량이 함께 줄어 보이는 수량은 그대로다 */
+    public void sell(int quantity) {
+        this.stockQty -= quantity;
+        this.reservedQty -= quantity;
+    }
+
     /** 상품 코드·잡아 둔 수량은 바꾸지 않는다 */
     public void change(String modelName, Dimensions dimensions, Price price, Integer stockQty, String mainImageKey) {
         this.modelName = modelName;

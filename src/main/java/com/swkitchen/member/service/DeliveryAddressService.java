@@ -7,6 +7,7 @@ import com.swkitchen.member.domain.DeliveryAddress;
 import com.swkitchen.member.dto.DeliveryAddressDto;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.member.repository.DeliveryAddressRepository;
+import com.swkitchen.order.domain.Recipient;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -51,6 +52,22 @@ public class DeliveryAddressService {
             request.toAddress(),
             asDefault));
         return list(accountId);
+    }
+
+    /**
+     * 주문서에서 "배송지 목록에 저장"을 체크한 주문의 결제가 끝나면 그 받는 사람·주소를 배송지로 저장한다.
+     * 결제는 이미 끝났으므로 20개가 찼으면(주문서를 연 사이 다른 곳에서 채움) 저장하지 않고 넘어간다
+     */
+    public void saveFromOrder(Account account, String label, Recipient recipient, boolean asDefault) {
+        long count = addressRepository.countByAccountId(account.getId());
+        if (count >= DeliveryAddress.MAX_PER_CUSTOMER) {
+            return;
+        }
+        boolean makeDefault = count == 0 || asDefault;
+        if (makeDefault) {
+            unsetDefault(account.getId());
+        }
+        addressRepository.save(DeliveryAddress.create(account, label, recipient.getName(), recipient.getPhone(), recipient.getAddress(), makeDefault));
     }
 
     public List<DeliveryAddressDto.Response> update(Long accountId, Long id, DeliveryAddressDto.UpdateRequest request) {

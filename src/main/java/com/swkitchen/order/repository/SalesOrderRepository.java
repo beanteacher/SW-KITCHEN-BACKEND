@@ -2,14 +2,22 @@ package com.swkitchen.order.repository;
 
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 
 public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     Optional<SalesOrder> findByPortonePaymentId(String portonePaymentId);
+
+    // 결제 확인은 결제 번호로 주문을 잠근 뒤 판정한다. 화면의 확인과 웹훅이 함께 와도 한쪽이 끝날 때까지 기다린다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<SalesOrder> findWithLockByPortonePaymentId(String portonePaymentId);
+
+    Optional<SalesOrder> findByIdAndCustomerId(Long id, Long customerId);
 
     // 같은 고객이 결제 창을 닫고 다시 [결제하기]를 누르면 예전 장바구니 주문 시도를 찾아 정리한다
     List<SalesOrder> findByCustomerIdAndEstimateRequestIsNullAndStatus(Long customerId, OrderStatus status);

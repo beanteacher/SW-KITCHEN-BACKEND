@@ -10,7 +10,6 @@ import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.EstimateStatus;
-import com.swkitchen.estimate.domain.ItemType;
 import com.swkitchen.estimate.repository.EstimateRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
@@ -30,7 +29,6 @@ import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,8 +49,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class OrderService {
 
-    /** 잡아 두는 판매 구분. 신제품은 재고를 세지 않는다 */
-    private static final Set<ItemType> STOCKED = EnumSet.of(ItemType.STOCK, ItemType.USED);
     private static final int PAYMENT_ID_BYTES = 24;
 
     private final SalesOrderRepository orderRepository;
@@ -219,7 +215,7 @@ public class OrderService {
     private Map<Long, ProductOption> lockStocked(List<SalesOrder> previous, List<Line> lines) {
         Set<Long> ids = new TreeSet<>();
         previous.forEach(order -> order.getItems().stream()
-            .filter(item -> STOCKED.contains(item.getItemType()))
+            .filter(item -> item.getItemType().isStocked())
             .forEach(item -> ids.add(item.getProductOption().getId())));
         lines.forEach(line -> ids.add(line.option().getId()));
         return optionRepository.findWithLockByIdInOrderById(ids).stream()
@@ -229,7 +225,7 @@ public class OrderService {
     /** 주문의 재고품·중고품 수량만큼 잡아 두거나(+1) 되돌린다(-1) */
     private static void changeReserved(SalesOrder order, Map<Long, ProductOption> locked, int sign) {
         for (SalesOrderItem item : order.getItems()) {
-            if (STOCKED.contains(item.getItemType())) {
+            if (item.getItemType().isStocked()) {
                 locked.get(item.getProductOption().getId()).changeReservedQty(sign * item.getQuantity());
             }
         }

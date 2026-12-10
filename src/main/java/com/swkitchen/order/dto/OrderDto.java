@@ -1,8 +1,15 @@
 package com.swkitchen.order.dto;
 
 import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.estimate.domain.ItemType;
+import com.swkitchen.order.domain.ClaimReason;
+import com.swkitchen.order.domain.ClaimStatus;
+import com.swkitchen.order.domain.ClaimType;
+import com.swkitchen.order.domain.DeliveryMethod;
+import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -81,6 +88,86 @@ public class OrderDto {
 
     /** 포트원이 요구하는 구매자 정보 */
     public record Customer(String name, String phone) {
+    }
+
+    /**
+     * 주문 상세 (고객). 버튼은 화면이 규칙을 따로 계산하지 않고 cancelable·claimable·claimableQty 로 정한다.
+     * 가격·품명은 주문 때 복사한 값이다
+     */
+    public record DetailResponse(
+            Long id,
+            String orderNo,
+            OrderStatus status,
+            int version,
+            LocalDateTime createdAt,
+            LocalDateTime paidAt,
+            OrderType orderType,
+            Long estimateRequestId,
+            EstimateName estimateName,
+            PaymentMethod paymentMethod,
+            long totalAmount,
+            long refundedAmount,
+            VirtualAccount virtualAccount,
+            String recipientName,
+            String recipientPhone,
+            String zipCode,
+            String address,
+            String addressDetail,
+            String deliveryRequest,
+            DeliveryMethod deliveryMethod,
+            String courier,
+            String trackingNo,
+            LocalDateTime deliveredAt,
+            LocalDateTime canceledAt,
+            String cancelReason,
+            List<ItemResponse> items,
+            List<ClaimResponse> claims,
+            List<RefundResponse> refunds,
+            boolean cancelable,
+            boolean claimable) {
+    }
+
+    public enum OrderType {
+        CART,
+        ESTIMATE
+    }
+
+    /** 화면이 견적 화면과 같은 함수로 견적 이름(가게 이름, 없으면 "상호 미정")을 만드는 재료 */
+    public record EstimateName(String storeName, String customerName, String regionSido, String regionSigungu, LocalDateTime createdAt) {
+    }
+
+    /** 계좌 입금일 때만. 기한은 입금 대기일 때만 준다 */
+    public record VirtualAccount(String bankName, String accountNo, String holder, LocalDateTime dueAt) {
+    }
+
+    public record ItemResponse(
+            Long id,
+            int lineNo,
+            ItemType itemType,
+            String itemName,
+            String spec,
+            int quantity,
+            int unitPrice,
+            long amount,
+            int returnedQty,
+            int claimableQty) {
+    }
+
+    public record ClaimResponse(
+            Long id,
+            ClaimType claimType,
+            ClaimReason reasonType,
+            ClaimStatus status,
+            String rejectReason,
+            LocalDateTime createdAt,
+            List<ClaimItemResponse> items) {
+    }
+
+    public record ClaimItemResponse(Long orderItemId, int quantity) {
+    }
+
+    /** 환불 예정(직원이 이체하기 전) / 환불 완료. 환불 계좌는 고객 응답에 주지 않는다 */
+    public record RefundResponse(long amount, RefundStatus status, LocalDateTime createdAt, LocalDateTime completedAt) {
     }
 
     private static String blankToNull(String value) {

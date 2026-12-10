@@ -19,6 +19,11 @@ public enum ItemType {
 
     private final String displayName;
 
+    /** 재고를 세는 품목. 잡아 두고 판매로 넘긴다. 신제품·주문제작은 재고를 세지 않는다 */
+    public boolean isStocked() {
+        return this == STOCK || this == USED;
+    }
+
     public static ItemType from(SalesType salesType) {
         return valueOf(salesType.name());
     }
