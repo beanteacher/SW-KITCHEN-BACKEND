@@ -1,0 +1,215 @@
+package com.swkitchen.order.service;
+
+import com.swkitchen.cart.domain.Cart;
+import com.swkitchen.cart.domain.CartItem;
+import com.swkitchen.cart.repository.CartRepository;
+import com.swkitchen.common.dto.ErrorResponse;
+import com.swkitchen.common.exception.AppException;
+import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.common.security.CryptoUtil;
+import com.swkitchen.estimate.domain.ItemType;
+import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.AccountIdentity;
+import com.swkitchen.member.domain.DeliveryAddress;
+import com.swkitchen.member.repository.AccountIdentityRepository;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.member.repository.DeliveryAddressRepository;
+import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.dto.OrderDto;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.product.domain.ProductOption;
+import com.swkitchen.product.repository.ProductOptionRepository;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 주문서의 [결제하기]. 주문을 결제 창이 열린 상태로 만들고, 재고품·중고품은 결제가 끝날 때까지 잡아 둔다.
+ * 결제는 포트원 결제 창이 받고, 서버는 결제 확인 때 포트원에 직접 물어 판정한다
+ */
+@Service
+@Transactional
+@RequiredArgsConstructor
+public class OrderService {
+
+    /** 잡아 두는 판매 구분. 신제품은 재고를 세지 않는다 */
+    private static final Set<ItemType> STOCKED = EnumSet.of(ItemType.STOCK, ItemType.USED);
+    private static final int PAYMENT_ID_BYTES = 24;
+
+    private final SalesOrderRepository orderRepository;
+    private final SalesOrderItemRepository orderItemRepository;
+    private final CartRepository cartRepository;
+    private final AccountRepository accountRepository;
+    private final AccountIdentityRepository identityRepository;
+    private final DeliveryAddressRepository addressRepository;
+    private final ProductOptionRepository optionRepository;
+    private final OrderProperties properties;
+
+    /**
+     * 장바구니에서 고른 품목으로 주문을 만든다. 하나라도 실패하면 주문을 만들지 않는다.
+     * 확인 순서: 고른 품목이 장바구니에 있나 → 구매할 수 없게 된 품목 → 금액이 바뀌었나 → 남은 수량
+     */
+    public OrderDto.PaymentWindowResponse createCartOrder(Long accountId, OrderDto.CartOrderRequest request) {
+        Account customer = accountRepository.findById(accountId).orElseThrow(() -> new AppException(ErrorCode.UNAUTHORIZED));
+        LocalDateTime now = LocalDateTime.now();
+        List<Line> lines = selectedLines(accountId, request.optionIds());
+
+        // 결제 창을 닫고 다시 누른 경우 예전 시도가 잡은 수량을 검사보다 먼저 되돌린다. 그래야 남은 수량 1 인 중고품을
+        // 자기 예전 시도에 막히지 않고 바로 다시 살 수 있다. 검사에서 실패하면 트랜잭션과 함께 이것도 되돌아간다.
+        // 예전 시도와 이번 품목의 옵션을 한 번에 id 순서로 잠가 다른 주문·견적과 교착하지 않게 한다
+        List<SalesOrder> previous = orderRepository.findByCustomerIdAndEstimateRequestIsNullAndStatus(accountId, OrderStatus.PAYMENT_PENDING);
+        Map<Long, ProductOption> locked = lockStocked(previous, lines);
+        previous.forEach(order -> {
+            order.expire();
+            changeReserved(order, locked, -1);
+        });
+
+        checkPurchasable(lines);
+        long total = lines.stream().mapToLong(Line::amount).sum();
+        if (total != request.expectedAmount()) {
+            throw new AppException(ErrorCode.ORDER_AMOUNT_CHANGED);
+        }
+        checkStock(lines, locked);
+        if (request.saveAddress() != null && addressRepository.countByAccountId(accountId) >= DeliveryAddress.MAX_PER_CUSTOMER) {
+            throw new AppException(ErrorCode.ADDRESS_LIMIT_EXCEEDED);
+        }
+
+        String ordererPhone = identityRepository.findById(accountId)
+            .map(AccountIdentity::getPhone)
+            .orElseThrow(() -> new IllegalStateException("고객 계정에 본인확인 정보가 없습니다: " + accountId));
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            customer,
+            ordererPhone,
+            null,
+            request.toRecipient(),
+            request.saveAddress() == null ? null : request.saveAddress().toSaveAddress(),
+            total,
+            request.paymentMethod(),
+            "ord_" + CryptoUtil.randomToken(PAYMENT_ID_BYTES),
+            properties.cardDueAt(now)));
+        for (int i = 0; i < lines.size(); i++) {
+            CartItem item = lines.get(i).item();
+            orderItemRepository.save(SalesOrderItem.catalog(order, i + 1, item.getProductOption(), item.getQuantity()));
+        }
+        changeReserved(order, locked, +1);
+        return paymentWindow(order, customer, ordererPhone, now);
+    }
+
+    /** 장바구니에서 고른 줄. 장바구니 순서대로이고, 장바구니에 없는 옵션은 건너뛴다 (다른 창에서 이미 주문했을 수 있다) */
+    private List<Line> selectedLines(Long accountId, List<Long> optionIds) {
+        Map<Long, Integer> indexOf = new HashMap<>();
+        for (int i = optionIds.size() - 1; i >= 0; i--) {
+            indexOf.put(optionIds.get(i), i);
+        }
+        List<Line> lines = cartRepository.findByAccountId(accountId)
+            .map(Cart::getItems)
+            .orElse(List.of())
+            .stream()
+            .filter(item -> indexOf.containsKey(item.getProductOption().getId()))
+            .map(item -> new Line(indexOf.get(item.getProductOption().getId()), item))
+            .toList();
+        if (lines.isEmpty()) {
+            throw new AppException(ErrorCode.ORDER_CART_EMPTY);
+        }
+        return lines;
+    }
+
+    /** 보이는 수량이 0 이 된 재고품·중고품. 지운 제품은 장바구니 줄도 함께 지워져 여기 오지 않는다 */
+    private static void checkPurchasable(List<Line> lines) {
+        List<ErrorResponse.FieldError> errors = lines.stream()
+            .filter(line -> line.option().purchasableQty() == 0)
+            .map(line -> new ErrorResponse.FieldError(line.field(), line.option().getProduct().getName()))
+            .toList();
+        if (!errors.isEmpty()) {
+            throw new AppException(ErrorCode.ORDER_ITEM_UNAVAILABLE, errors);
+        }
+    }
+
+    /** 잠근 옵션으로 다시 본다. 로그인 때 합쳐 99개를 넘은 신제품 줄도 여기서 막힌다 */
+    private static void checkStock(List<Line> lines, Map<Long, ProductOption> locked) {
+        List<ErrorResponse.FieldError> errors = new ArrayList<>();
+        for (Line line : lines) {
+            ProductOption option = locked.get(line.option().getId());
+            int max = option.purchasableQty();
+            if (line.item().getQuantity() > max) {
+                String message = option.visibleQty() == null || max == ProductOption.MAX_ORDER_QTY
+                    ? "%d개까지 주문할 수 있습니다".formatted(ProductOption.MAX_ORDER_QTY)
+                    : "남은 수량 %d".formatted(max);
+                errors.add(new ErrorResponse.FieldError(line.field(), message));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new AppException(ErrorCode.ORDER_STOCK_SHORT, errors);
+        }
+    }
+
+    /**
+     * 옵션을 읽기 전에 잠근다. 잠그기 전에 읽어 두면 기다리는 동안 다른 주문이 바꾼 수량을 모른 채 저장하려다 실패한다.
+     * 그래서 이번 품목은 판매 구분을 보지 않고 모두 잠근다 (옵션 id 는 읽지 않고도 안다)
+     */
+    private Map<Long, ProductOption> lockStocked(List<SalesOrder> previous, List<Line> lines) {
+        Set<Long> ids = new TreeSet<>();
+        previous.forEach(order -> order.getItems().stream()
+            .filter(item -> STOCKED.contains(item.getItemType()))
+            .forEach(item -> ids.add(item.getProductOption().getId())));
+        lines.forEach(line -> ids.add(line.option().getId()));
+        return optionRepository.findWithLockByIdInOrderById(ids).stream()
+            .collect(Collectors.toMap(ProductOption::getId, Function.identity()));
+    }
+
+    /** 주문의 재고품·중고품 수량만큼 잡아 두거나(+1) 되돌린다(-1) */
+    private static void changeReserved(SalesOrder order, Map<Long, ProductOption> locked, int sign) {
+        for (SalesOrderItem item : order.getItems()) {
+            if (STOCKED.contains(item.getItemType())) {
+                locked.get(item.getProductOption().getId()).changeReservedQty(sign * item.getQuantity());
+            }
+        }
+    }
+
+    private OrderDto.PaymentWindowResponse paymentWindow(SalesOrder order, Account customer, String phone, LocalDateTime now) {
+        List<SalesOrderItem> items = order.getItems();
+        String orderName = items.get(0).getItemName() + (items.size() > 1 ? " 외 %d건".formatted(items.size() - 1) : "");
+        LocalDateTime depositDueAt = order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT
+            ? properties.depositDueAt(now.toLocalDate(), order.isEstimateOrder())
+            : null;
+        return new OrderDto.PaymentWindowResponse(
+            order.getId(),
+            order.getPortonePaymentId(),
+            orderName,
+            order.getTotalAmount(),
+            order.getPaymentMethod(),
+            order.getPayDueAt(),
+            depositDueAt,
+            new OrderDto.Customer(customer.getName(), phone));
+    }
+
+    /** 장바구니에서 고른 한 줄과 요청 optionIds 안의 자리 (오류를 그 줄에 붙인다) */
+    private record Line(int index, CartItem item) {
+
+        ProductOption option() {
+            return item.getProductOption();
+        }
+
+        long amount() {
+            return (long) item.getProductOption().getPrice().getSalePrice() * item.getQuantity();
+        }
+
+        String field() {
+            return "optionIds[%d]".formatted(index);
+        }
+    }
+}

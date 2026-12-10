@@ -91,6 +91,14 @@ public enum ErrorCode {
     // 다른 고객의 배송지도 같은 답을 줘서 있는지 알리지 않는다
     ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
     ADDRESS_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "배송지는 20개까지 저장할 수 있습니다."),
+    // 고른 옵션이 장바구니에 하나도 없다 (다른 창에서 이미 주문함)
+    ORDER_CART_EMPTY(HttpStatus.BAD_REQUEST, "주문할 상품이 장바구니에 없습니다. 장바구니를 다시 확인해 주세요."),
+    // errors 에 구매할 수 없게 된 품목 줄(optionIds[i])과 제품명을 담는다
+    ORDER_ITEM_UNAVAILABLE(HttpStatus.CONFLICT, "구매할 수 없는 상품이 있습니다."),
+    // 화면이 보여 준 합계와 지금 판매가로 계산한 합계가 다르다. 화면은 장바구니를 다시 불러온다
+    ORDER_AMOUNT_CHANGED(HttpStatus.CONFLICT, "주문서를 연 뒤 상품 가격이 바뀌었습니다. 장바구니에서 바뀐 금액을 확인하고 다시 주문해 주세요."),
+    // errors 에 모자란 품목 줄(optionIds[i])과 "남은 수량 1" 을 담는다
+    ORDER_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자란 상품이 있습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

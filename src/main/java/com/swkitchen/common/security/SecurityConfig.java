@@ -60,6 +60,7 @@ public class SecurityConfig {
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/v1/member/me/**").hasAuthority("MEMBER_SELF")
                 .requestMatchers("/api/v1/estimate/**", "/api/v1/estimate").hasAuthority("ESTIMATE_SELF")
+                .requestMatchers("/api/v1/order/**", "/api/v1/order").hasAuthority("ORDER_SELF")
                 .requestMatchers("/api/v1/admin/product/**", "/api/v1/admin/category/**", "/api/v1/admin/image/**")
                     .hasAuthority("PRODUCT_MANAGE")
                 .requestMatchers("/api/v1/admin/member/**").hasAuthority("MEMBER_READ")
