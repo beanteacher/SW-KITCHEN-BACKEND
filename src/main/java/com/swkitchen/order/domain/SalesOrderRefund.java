@@ -65,7 +65,7 @@ public class SalesOrderRefund {
 
     // 직원이 [환불 완료]를 눌렀을 때만
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "completed_by")
+    @JoinColumn(name = "completed_by_account_id")
     private Account completedBy;
 
     private LocalDateTime completedAt;

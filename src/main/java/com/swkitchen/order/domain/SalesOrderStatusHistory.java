@@ -37,7 +37,7 @@ public class SalesOrderStatusHistory {
 
     // 바꾼 직원. 고객·결제 알림·정리 작업이면 비어 있다
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "changed_by", updatable = false)
+    @JoinColumn(name = "changed_by_account_id", updatable = false)
     private Account changedBy;
 
     @Column(nullable = false, updatable = false)

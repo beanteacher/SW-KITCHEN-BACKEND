@@ -12,7 +12,7 @@ CREATE TABLE sales_order_claim (
   refund_holder          VARCHAR(50)  NULL,
   status                 VARCHAR(10)  NOT NULL DEFAULT 'REQUESTED',
   reject_reason          VARCHAR(200) NULL,
-  processed_by           BIGINT       NULL,       -- 승인·거절한 직원
+  processed_by_account_id           BIGINT       NULL,       -- 승인·거절한 직원
   processed_at           DATETIME(6)  NULL,
   created_at             DATETIME(6)  NOT NULL,   -- 신청일
   CONSTRAINT ck_sales_order_claim_type CHECK (claim_type IN ('RETURN', 'EXCHANGE')),
@@ -22,7 +22,7 @@ CREATE TABLE sales_order_claim (
   CONSTRAINT ck_sales_order_claim_reject CHECK ((status = 'REJECTED') = (reject_reason IS NOT NULL)),
   CONSTRAINT ck_sales_order_claim_refund CHECK (status = 'REQUESTED' OR refund_account_no_enc IS NULL),   -- 처리한 신청에는 계좌가 남지 않는다
   CONSTRAINT fk_sales_order_claim_order FOREIGN KEY (sales_order_id) REFERENCES sales_order (id),
-  CONSTRAINT fk_sales_order_claim_staff FOREIGN KEY (processed_by) REFERENCES account (id),
+  CONSTRAINT fk_sales_order_claim_staff FOREIGN KEY (processed_by_account_id) REFERENCES account (id),
   INDEX ix_sales_order_claim_status (status, created_at)   -- 백오피스 탭·메뉴 개수
 );
 
@@ -52,7 +52,7 @@ CREATE TABLE sales_order_refund (
   refund_account_no_enc    VARCHAR(100) NULL,     -- 암호문
   refund_holder            VARCHAR(50)  NULL,
   completed_source         VARCHAR(10)  NULL,     -- 환불 완료한 쪽: PORTONE / STAFF / BANK_SYNC(나중의 은행 거래 내역 연동)
-  completed_by             BIGINT       NULL,     -- STAFF 일 때 [환불 완료]를 누른 직원
+  completed_by_account_id             BIGINT       NULL,     -- STAFF 일 때 [환불 완료]를 누른 직원
   completed_at             DATETIME(6)  NULL,
   created_at               DATETIME(6)  NOT NULL,
   CONSTRAINT uk_sales_order_refund_portone UNIQUE (portone_cancellation_id),
@@ -65,6 +65,6 @@ CREATE TABLE sales_order_refund (
   CONSTRAINT ck_sales_order_refund_account CHECK ((method = 'TRANSFER' AND status = 'PENDING') = (refund_account_no_enc IS NOT NULL)),   -- 계좌는 이체할 동안만 남는다
   CONSTRAINT fk_sales_order_refund_order FOREIGN KEY (sales_order_id) REFERENCES sales_order (id),
   CONSTRAINT fk_sales_order_refund_claim FOREIGN KEY (claim_id) REFERENCES sales_order_claim (id),
-  CONSTRAINT fk_sales_order_refund_staff FOREIGN KEY (completed_by) REFERENCES account (id),
+  CONSTRAINT fk_sales_order_refund_staff FOREIGN KEY (completed_by_account_id) REFERENCES account (id),
   INDEX ix_sales_order_refund_status (status, created_at)   -- [환불 대기] 탭·개수
 );

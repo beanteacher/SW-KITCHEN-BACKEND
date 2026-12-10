@@ -47,7 +47,7 @@ public class SalesOrder {
 
     // 탈퇴하면 비운다
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "customer_id")
+    @JoinColumn(name = "customer_account_id")
     private Account customer;
 
     // 견적 주문만
@@ -120,7 +120,7 @@ public class SalesOrder {
     private String cancelReason;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "canceled_by")
+    @JoinColumn(name = "canceled_by_account_id")
     private Account canceledBy;
 
     private LocalDateTime canceledAt;

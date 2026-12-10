@@ -2,7 +2,7 @@
 CREATE TABLE sales_order (
   id                   BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_no             CHAR(13) CHARACTER SET ascii COLLATE ascii_bin NULL,   -- 20261205-0001. 결제가 끝나거나 가상계좌를 받을 때 매긴다. 그 전(결제 창이 열림·시간 지남)은 비어 있다
-  customer_id          BIGINT       NULL,      -- 주문한 고객. 탈퇴하면 비워 끊는다 (주문 기록은 5년 남긴다)
+  customer_account_id          BIGINT       NULL,      -- 주문한 고객. 탈퇴하면 비워 끊는다 (주문 기록은 5년 남긴다)
   estimate_request_id  BIGINT       NULL,      -- 견적 주문이면 그 견적. 장바구니 주문이면 비어 있다
   status               VARCHAR(20)  NOT NULL,
   -- 주문한 사람 (탈퇴 뒤에도 남겨야 해서 복사)
@@ -34,7 +34,7 @@ CREATE TABLE sales_order (
   delivered_at         DATETIME(6)  NULL,      -- 반품·교환 신청 7일을 여기서 센다
   -- 취소
   cancel_reason        VARCHAR(200) NULL,      -- 직원 취소 사유. 고객 취소는 비어 있다
-  canceled_by          BIGINT       NULL,      -- 취소한 직원. 고객 취소·입금 기한 지남은 비어 있다
+  canceled_by_account_id          BIGINT       NULL,      -- 취소한 직원. 고객 취소·입금 기한 지남은 비어 있다
   canceled_at          DATETIME(6)  NULL,
   created_at           DATETIME(6)  NOT NULL,  -- 주문 일시 ([결제하기]를 누른 시각)
   updated_at           DATETIME(6)  NOT NULL,
@@ -47,10 +47,10 @@ CREATE TABLE sales_order (
   CONSTRAINT ck_sales_order_delivery CHECK (delivery_method IN ('DIRECT', 'PARCEL')),
   CONSTRAINT ck_sales_order_amount CHECK (total_amount >= 1 AND refunded_amount BETWEEN 0 AND total_amount),
   CONSTRAINT ck_sales_order_tracking CHECK (tracking_no IS NULL OR delivery_method = 'PARCEL'),
-  CONSTRAINT fk_sales_order_customer FOREIGN KEY (customer_id) REFERENCES account (id),
+  CONSTRAINT fk_sales_order_customer FOREIGN KEY (customer_account_id) REFERENCES account (id),
   CONSTRAINT fk_sales_order_estimate FOREIGN KEY (estimate_request_id) REFERENCES estimate_request (id),
-  CONSTRAINT fk_sales_order_canceled_by FOREIGN KEY (canceled_by) REFERENCES account (id),
-  INDEX ix_sales_order_customer (customer_id, created_at),   -- 마이페이지 주문 내역
+  CONSTRAINT fk_sales_order_canceled_by FOREIGN KEY (canceled_by_account_id) REFERENCES account (id),
+  INDEX ix_sales_order_customer (customer_account_id, created_at),   -- 마이페이지 주문 내역
   INDEX ix_sales_order_status (status, created_at),          -- 백오피스 탭·메뉴 개수
   INDEX ix_sales_order_due (status, pay_due_at),             -- 결제 마감이 지난 주문 찾기
   INDEX ix_sales_order_paid (paid_at)                        -- 인기순
@@ -84,10 +84,10 @@ CREATE TABLE sales_order_status_history (
   id          BIGINT AUTO_INCREMENT PRIMARY KEY,
   sales_order_id    BIGINT      NOT NULL,
   status      VARCHAR(20) NOT NULL,             -- 바뀐 뒤 상태
-  changed_by  BIGINT      NULL,                 -- 바꾼 직원. 고객·결제 알림·정리 작업이면 비어 있다
+  changed_by_account_id  BIGINT      NULL,                 -- 바꾼 직원. 고객·결제 알림·정리 작업이면 비어 있다
   created_at  DATETIME(6) NOT NULL,
   CONSTRAINT fk_sales_order_status_history_order FOREIGN KEY (sales_order_id) REFERENCES sales_order (id),
-  CONSTRAINT fk_sales_order_status_history_staff FOREIGN KEY (changed_by) REFERENCES account (id),
+  CONSTRAINT fk_sales_order_status_history_staff FOREIGN KEY (changed_by_account_id) REFERENCES account (id),
   INDEX ix_sales_order_status_history_order (sales_order_id, created_at)
 );
 

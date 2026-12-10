@@ -62,7 +62,7 @@ public class SalesOrderClaim {
     private String rejectReason;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "processed_by")
+    @JoinColumn(name = "processed_by_account_id")
     private Account processedBy;
 
     private LocalDateTime processedAt;
