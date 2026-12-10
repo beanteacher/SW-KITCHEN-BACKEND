@@ -53,6 +53,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/oauth/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/member/user-id-check", "/api/v1/member/find-id").permitAll()
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/member/password-reset").permitAll()
+                // 장바구니는 비회원도 쓴다. 직원 계정은 서비스가 막는다
+                .requestMatchers("/api/v1/cart/**").permitAll()
                 .requestMatchers("/actuator/health", "/error").permitAll()
                 // API 문서. 운영은 application-prod.yml 에서 꺼서 이 주소가 없다
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()

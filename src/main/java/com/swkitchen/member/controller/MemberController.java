@@ -1,8 +1,10 @@
 package com.swkitchen.member.controller;
 
+import static com.swkitchen.common.security.AuthCookies.GUEST_CART;
 import static com.swkitchen.common.security.AuthCookies.VERIFIED_IDENTITY;
 
 import com.swkitchen.auth.dto.AuthDto;
+import com.swkitchen.cart.service.GuestCartMerger;
 import com.swkitchen.common.dto.ApiResponse;
 import com.swkitchen.common.security.AuthCookies;
 import com.swkitchen.member.dto.SignupDto;
@@ -28,6 +30,7 @@ public class MemberController {
 
     private final SignupService signupService;
     private final AuthCookies authCookies;
+    private final GuestCartMerger guestCartMerger;
 
     @GetMapping("/user-id-check")
     public ResponseEntity<ApiResponse<SignupDto.UserIdCheckResponse>> checkUserId(@Valid SignupDto.UserIdCheckRequest request) {
@@ -58,13 +61,18 @@ public class MemberController {
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<AuthDto.LoginResponse>> signup(
             @CookieValue(name = VERIFIED_IDENTITY, required = false) String verifiedIdentity,
+            @CookieValue(name = GUEST_CART, required = false) String guestCart,
             @Valid @RequestBody SignupDto.SignupRequest request) {
         AuthDto.LoginResult result = signupService.signup(verifiedIdentity, request);
+        boolean clearGuestCart = guestCartMerger.mergeAfterLogin(result.id(), result.role(), guestCart);
 
-        return ResponseEntity.status(HttpStatus.CREATED)
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED)
             .header(HttpHeaders.SET_COOKIE, authCookies.accessToken(result.accessToken()).toString())
             .header(HttpHeaders.SET_COOKIE, authCookies.refreshToken(result.refreshToken()).toString())
-            .header(HttpHeaders.SET_COOKIE, authCookies.clearVerifiedIdentity().toString())
-            .body(ApiResponse.success(AuthDto.LoginResponse.from(result)));
+            .header(HttpHeaders.SET_COOKIE, authCookies.clearVerifiedIdentity().toString());
+        if (clearGuestCart) {
+            response.header(HttpHeaders.SET_COOKIE, authCookies.clearGuestCart().toString());
+        }
+        return response.body(ApiResponse.success(AuthDto.LoginResponse.from(result)));
     }
 }

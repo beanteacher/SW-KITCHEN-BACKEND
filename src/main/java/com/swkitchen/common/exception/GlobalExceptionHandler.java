@@ -14,6 +14,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -43,8 +44,10 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorCode.VALIDATION_ERROR, errors);
     }
 
+    // HandlerMethodValidationException: 쿼리 파라미터에 단 검사(@Size 등)가 틀림
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-        MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
+        MissingServletRequestParameterException.class, MissingServletRequestPartException.class,
+        HandlerMethodValidationException.class})
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception e) {
         return toResponse(ErrorCode.VALIDATION_ERROR, null);
     }

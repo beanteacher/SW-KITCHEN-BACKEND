@@ -28,6 +28,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ProductOption {
 
+    /** 신제품은 재고를 세지 않아 한 옵션에 99개까지 산다 */
+    public static final int MAX_ORDER_QTY = 99;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -97,6 +100,12 @@ public class ProductOption {
     /** 손님에게 보이는 수량. 신제품은 재고를 세지 않아 null */
     public Integer visibleQty() {
         return stockQty == null ? null : stockQty - reservedQty;
+    }
+
+    /** 고객이 한 번에 살 수 있는 수량. 신제품은 99개, 재고품·중고품은 보이는 수량과 99 중 작은 값 */
+    public int purchasableQty() {
+        Integer visible = visibleQty();
+        return visible == null ? MAX_ORDER_QTY : Math.min(visible, MAX_ORDER_QTY);
     }
 
     /** 견적에 잡아 두거나(+) 되돌린다(-). 보이는 수량을 넘는지는 부르는 쪽이 본다 */

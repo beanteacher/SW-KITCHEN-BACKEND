@@ -8,19 +8,28 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Transient;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.springframework.data.domain.Persistable;
 
 /** 장바구니 한 줄. 가격은 두지 않고 볼 때마다 옵션의 지금 판매가를 읽는다 */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class CartItem {
+public class CartItem implements Persistable<CartItemId> {
 
     @EmbeddedId
     private CartItemId id;
+
+    // 키를 직접 채우는 엔티티라 save() 가 새 줄로 알아보게 한다. 없으면 먼저 읽어 보고 복사본을 저장한다
+    @Transient
+    @Getter(AccessLevel.NONE)
+    private boolean newEntity = true;
 
     @MapsId("cartId")
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -57,5 +66,16 @@ public class CartItem {
 
     public void changeQuantity(int quantity) {
         this.quantity = quantity;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newEntity;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markSaved() {
+        this.newEntity = false;
     }
 }

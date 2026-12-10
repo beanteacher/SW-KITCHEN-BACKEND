@@ -82,6 +82,12 @@ public enum ErrorCode {
     ESTIMATE_ITEM_NOT_IN_ESTIMATE(HttpStatus.BAD_REQUEST, "이 견적서의 품목이 아닙니다."),
     // 품목을 넣는 사이 제품 옵션이 지워졌다
     OPTION_NOT_FOUND(HttpStatus.BAD_REQUEST, "제품 옵션을 찾을 수 없습니다. 다시 골라 주세요."),
+    // 담당자·관리자 계정은 장바구니를 쓰지 않는다
+    CART_STAFF_NOT_ALLOWED(HttpStatus.FORBIDDEN, "직원 계정은 장바구니를 쓸 수 없습니다."),
+    // errors 의 quantity 에 "남은 수량 2" 또는 "99개까지 담을 수 있습니다" 를 담는다
+    CART_QTY_EXCEEDED(HttpStatus.CONFLICT, "담을 수 있는 수량을 넘었습니다."),
+    // 다른 창에서 그 사이 뺐다
+    CART_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "장바구니에 없는 상품입니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

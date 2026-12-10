@@ -4,7 +4,7 @@ import com.swkitchen.cart.domain.Cart;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface CartRepository extends JpaRepository<Cart, Long> {
+public interface CartRepository extends JpaRepository<Cart, Long>, CartRepositoryCustom {
 
     Optional<Cart> findByAccountId(Long accountId);
 
