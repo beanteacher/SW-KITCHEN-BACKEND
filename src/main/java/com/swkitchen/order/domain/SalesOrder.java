@@ -35,7 +35,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class CustomerOrder {
+public class SalesOrder {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -139,16 +139,16 @@ public class CustomerOrder {
     @Column(nullable = false)
     private int version;
 
-    // 읽기용. 저장은 OrderItemRepository 로 하고, 품목을 만들 때 함께 맞춘다
+    // 읽기용. 저장은 SalesOrderItemRepository 로 하고, 품목을 만들 때 함께 맞춘다
     @OneToMany(mappedBy = "order")
     @OrderBy("lineNo")
-    private List<OrderItem> items = new ArrayList<>();
+    private List<SalesOrderItem> items = new ArrayList<>();
 
     /**
      * [결제하기]를 누르면 결제 창이 열린 상태로 만든다. 주문 번호는 결제가 끝나거나 가상계좌를 받을 때 매긴다.
      * 주문한 사람의 휴대폰 번호는 본인확인 정보에 있어 부르는 쪽이 넘긴다
      */
-    public static CustomerOrder create(
+    public static SalesOrder create(
             Account customer,
             String ordererPhone,
             EstimateRequest estimateRequest,
@@ -158,7 +158,7 @@ public class CustomerOrder {
             PaymentMethod paymentMethod,
             String portonePaymentId,
             LocalDateTime payDueAt) {
-        CustomerOrder order = new CustomerOrder();
+        SalesOrder order = new SalesOrder();
         order.customer = customer;
         order.estimateRequest = estimateRequest;
         order.status = OrderStatus.PAYMENT_PENDING;
@@ -239,11 +239,11 @@ public class CustomerOrder {
         this.customer = null;
     }
 
-    public List<OrderItem> getItems() {
+    public List<SalesOrderItem> getItems() {
         return Collections.unmodifiableList(items);
     }
 
-    void addItem(OrderItem item) {
+    void addItem(SalesOrderItem item) {
         items.add(item);
     }
 

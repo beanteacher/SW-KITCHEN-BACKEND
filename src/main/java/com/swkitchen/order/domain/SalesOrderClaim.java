@@ -26,15 +26,15 @@ import org.hibernate.annotations.CreationTimestamp;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderClaim {
+public class SalesOrderClaim {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_id", nullable = false, updatable = false)
-    private CustomerOrder order;
+    @JoinColumn(name = "sales_order_id", nullable = false, updatable = false)
+    private SalesOrder order;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, updatable = false)
@@ -72,18 +72,18 @@ public class OrderClaim {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    // 읽기용. 저장은 OrderClaimItemRepository 로 하고, 품목을 만들 때 함께 맞춘다
+    // 읽기용. 저장은 SalesOrderClaimItemRepository 로 하고, 품목을 만들 때 함께 맞춘다
     @OneToMany(mappedBy = "claim")
-    private List<OrderClaimItem> items = new ArrayList<>();
+    private List<SalesOrderClaimItem> items = new ArrayList<>();
 
-    public static OrderClaim create(
-            CustomerOrder order,
+    public static SalesOrderClaim create(
+            SalesOrder order,
             ClaimType claimType,
             ClaimReason reasonType,
             String reasonDetail,
             RefundAccount refundAccount,
             LocalDateTime noticeAgreedAt) {
-        OrderClaim claim = new OrderClaim();
+        SalesOrderClaim claim = new SalesOrderClaim();
         claim.order = order;
         claim.claimType = claimType;
         claim.reasonType = reasonType;
@@ -112,11 +112,11 @@ public class OrderClaim {
         this.refundAccount = null;
     }
 
-    public List<OrderClaimItem> getItems() {
+    public List<SalesOrderClaimItem> getItems() {
         return Collections.unmodifiableList(items);
     }
 
-    void addItem(OrderClaimItem item) {
+    void addItem(SalesOrderClaimItem item) {
         items.add(item);
     }
 }

@@ -20,15 +20,15 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderStatusHistory {
+public class SalesOrderStatusHistory {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_id", nullable = false, updatable = false)
-    private CustomerOrder order;
+    @JoinColumn(name = "sales_order_id", nullable = false, updatable = false)
+    private SalesOrder order;
 
     // 바뀐 뒤 상태
     @Enumerated(EnumType.STRING)
@@ -44,8 +44,8 @@ public class OrderStatusHistory {
     private LocalDateTime createdAt;
 
     /** 주문의 지금 상태를 기록한다 */
-    public static OrderStatusHistory of(CustomerOrder order, Account changedBy, LocalDateTime at) {
-        OrderStatusHistory history = new OrderStatusHistory();
+    public static SalesOrderStatusHistory of(SalesOrder order, Account changedBy, LocalDateTime at) {
+        SalesOrderStatusHistory history = new SalesOrderStatusHistory();
         history.order = order;
         history.status = order.getStatus();
         history.changedBy = changedBy;

@@ -6,9 +6,9 @@ import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
-import com.swkitchen.order.domain.CustomerOrder;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Price;
@@ -45,8 +45,8 @@ record OrderFixture(Account customer, Account staff, ProductOption usedIceMaker,
     }
 
     /** 카드 결제 창이 열린 장바구니 주문 */
-    CustomerOrder cardOrder(String paymentId, long totalAmount) {
-        return CustomerOrder.create(
+    SalesOrder cardOrder(String paymentId, long totalAmount) {
+        return SalesOrder.create(
             customer,
             "01099998888",
             null,

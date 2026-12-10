@@ -25,20 +25,20 @@ import org.hibernate.annotations.CreationTimestamp;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderRefund {
+public class SalesOrderRefund {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_id", nullable = false, updatable = false)
-    private CustomerOrder order;
+    @JoinColumn(name = "sales_order_id", nullable = false, updatable = false)
+    private SalesOrder order;
 
     // 반품 승인으로 생겼을 때만
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "claim_id", updatable = false)
-    private OrderClaim claim;
+    private SalesOrderClaim claim;
 
     @Column(nullable = false, updatable = false)
     private long amount;
@@ -75,8 +75,8 @@ public class OrderRefund {
     private LocalDateTime createdAt;
 
     /** 포트원 결제 취소가 끝난 카드 환불. 만들 때 이미 환불 완료다 */
-    public static OrderRefund card(CustomerOrder order, OrderClaim claim, long amount, String portoneCancellationId, LocalDateTime at) {
-        OrderRefund refund = new OrderRefund();
+    public static SalesOrderRefund card(SalesOrder order, SalesOrderClaim claim, long amount, String portoneCancellationId, LocalDateTime at) {
+        SalesOrderRefund refund = new SalesOrderRefund();
         refund.order = order;
         refund.claim = claim;
         refund.amount = amount;
@@ -89,8 +89,8 @@ public class OrderRefund {
     }
 
     /** 직원이 이체해야 하는 환불. 이체할 계좌를 들고 환불 대기로 시작한다 */
-    public static OrderRefund transfer(CustomerOrder order, OrderClaim claim, long amount, RefundAccount account) {
-        OrderRefund refund = new OrderRefund();
+    public static SalesOrderRefund transfer(SalesOrder order, SalesOrderClaim claim, long amount, RefundAccount account) {
+        SalesOrderRefund refund = new SalesOrderRefund();
         refund.order = order;
         refund.claim = claim;
         refund.amount = amount;

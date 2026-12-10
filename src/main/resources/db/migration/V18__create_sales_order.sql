@@ -1,5 +1,5 @@
--- 주문 한 건: 주문·결제·배송·취소를 한 행에 둔다. 이름이 order 면 MySQL 예약어(ORDER BY)라 customer_order 로 한다
-CREATE TABLE customer_order (
+-- 주문 한 건: 주문·결제·배송·취소를 한 행에 둔다. 이름이 order 면 MySQL 예약어(ORDER BY)라 sales_order 로 한다
+CREATE TABLE sales_order (
   id                   BIGINT AUTO_INCREMENT PRIMARY KEY,
   order_no             CHAR(13) CHARACTER SET ascii COLLATE ascii_bin NULL,   -- 20261205-0001. 결제가 끝나거나 가상계좌를 받을 때 매긴다. 그 전(결제 창이 열림·시간 지남)은 비어 있다
   customer_id          BIGINT       NULL,      -- 주문한 고객. 탈퇴하면 비워 끊는다 (주문 기록은 5년 남긴다)
@@ -39,27 +39,27 @@ CREATE TABLE customer_order (
   created_at           DATETIME(6)  NOT NULL,  -- 주문 일시 ([결제하기]를 누른 시각)
   updated_at           DATETIME(6)  NOT NULL,
   version              INT          NOT NULL DEFAULT 0,   -- 직원 두 명이 같은 주문을 동시에 바꾸지 않게 한다
-  CONSTRAINT uk_customer_order_no UNIQUE (order_no),     -- 비어 있는 것끼리는 겹쳐도 된다
-  CONSTRAINT ck_customer_order_no CHECK ((order_no IS NULL) = (status IN ('PAYMENT_PENDING', 'EXPIRED'))),
-  CONSTRAINT uk_customer_order_payment UNIQUE (portone_payment_id),
-  CONSTRAINT ck_customer_order_status CHECK (status IN ('PAYMENT_PENDING', 'EXPIRED', 'AWAITING_DEPOSIT', 'PAID', 'READY', 'SHIPPING', 'DELIVERED', 'CANCELED')),
-  CONSTRAINT ck_customer_order_method CHECK (payment_method IN ('CARD', 'VIRTUAL_ACCOUNT')),
-  CONSTRAINT ck_customer_order_delivery CHECK (delivery_method IN ('DIRECT', 'PARCEL')),
-  CONSTRAINT ck_customer_order_amount CHECK (total_amount >= 1 AND refunded_amount BETWEEN 0 AND total_amount),
-  CONSTRAINT ck_customer_order_tracking CHECK (tracking_no IS NULL OR delivery_method = 'PARCEL'),
-  CONSTRAINT fk_customer_order_customer FOREIGN KEY (customer_id) REFERENCES account (id),
-  CONSTRAINT fk_customer_order_estimate FOREIGN KEY (estimate_request_id) REFERENCES estimate_request (id),
-  CONSTRAINT fk_customer_order_canceled_by FOREIGN KEY (canceled_by) REFERENCES account (id),
-  INDEX ix_customer_order_customer (customer_id, created_at),   -- 마이페이지 주문 내역
-  INDEX ix_customer_order_status (status, created_at),          -- 백오피스 탭·메뉴 개수
-  INDEX ix_customer_order_due (status, pay_due_at),             -- 결제 마감이 지난 주문 찾기
-  INDEX ix_customer_order_paid (paid_at)                        -- 인기순
+  CONSTRAINT uk_sales_order_no UNIQUE (order_no),     -- 비어 있는 것끼리는 겹쳐도 된다
+  CONSTRAINT ck_sales_order_no CHECK ((order_no IS NULL) = (status IN ('PAYMENT_PENDING', 'EXPIRED'))),
+  CONSTRAINT uk_sales_order_payment UNIQUE (portone_payment_id),
+  CONSTRAINT ck_sales_order_status CHECK (status IN ('PAYMENT_PENDING', 'EXPIRED', 'AWAITING_DEPOSIT', 'PAID', 'READY', 'SHIPPING', 'DELIVERED', 'CANCELED')),
+  CONSTRAINT ck_sales_order_method CHECK (payment_method IN ('CARD', 'VIRTUAL_ACCOUNT')),
+  CONSTRAINT ck_sales_order_delivery CHECK (delivery_method IN ('DIRECT', 'PARCEL')),
+  CONSTRAINT ck_sales_order_amount CHECK (total_amount >= 1 AND refunded_amount BETWEEN 0 AND total_amount),
+  CONSTRAINT ck_sales_order_tracking CHECK (tracking_no IS NULL OR delivery_method = 'PARCEL'),
+  CONSTRAINT fk_sales_order_customer FOREIGN KEY (customer_id) REFERENCES account (id),
+  CONSTRAINT fk_sales_order_estimate FOREIGN KEY (estimate_request_id) REFERENCES estimate_request (id),
+  CONSTRAINT fk_sales_order_canceled_by FOREIGN KEY (canceled_by) REFERENCES account (id),
+  INDEX ix_sales_order_customer (customer_id, created_at),   -- 마이페이지 주문 내역
+  INDEX ix_sales_order_status (status, created_at),          -- 백오피스 탭·메뉴 개수
+  INDEX ix_sales_order_due (status, pay_due_at),             -- 결제 마감이 지난 주문 찾기
+  INDEX ix_sales_order_paid (paid_at)                        -- 인기순
 );
 
 -- 주문 품목. 주문할 때의 품명·규격·단가를 복사해 둔다. 그 뒤 제품을 고치거나 지워도 주문은 그대로다
-CREATE TABLE order_item (
+CREATE TABLE sales_order_item (
   id                 BIGINT AUTO_INCREMENT PRIMARY KEY,
-  order_id           BIGINT       NOT NULL,
+  sales_order_id           BIGINT       NOT NULL,
   line_no            INT          NOT NULL,  -- 주문서 순서. 견적 주문은 견적서 No. 그대로
   item_type          VARCHAR(10)  NOT NULL,  -- NEW / STOCK / USED 는 카탈로그, CUSTOM 은 주문제작품 (견적 주문만)
   product_option_id  BIGINT       NULL,      -- 카탈로그 품목만
@@ -69,31 +69,31 @@ CREATE TABLE order_item (
   quantity           INT          NOT NULL,
   unit_price         INT          NOT NULL,  -- 주문할 때의 판매가. 견적 주문은 견적서 단가
   returned_qty       INT          NOT NULL DEFAULT 0,   -- 반품 승인된 수량. 인기순에서 뺀다
-  CONSTRAINT uk_order_item_line UNIQUE (order_id, line_no),
-  CONSTRAINT ck_order_item_type CHECK (item_type IN ('NEW', 'STOCK', 'USED', 'CUSTOM')),
-  CONSTRAINT ck_order_item_option CHECK ((item_type = 'CUSTOM') = (product_option_id IS NULL)),
-  CONSTRAINT ck_order_item_qty CHECK (quantity >= 1 AND returned_qty BETWEEN 0 AND quantity),
-  CONSTRAINT ck_order_item_price CHECK (unit_price >= 0),
-  CONSTRAINT fk_order_item_order FOREIGN KEY (order_id) REFERENCES customer_order (id),
-  CONSTRAINT fk_order_item_option FOREIGN KEY (product_option_id) REFERENCES product_option (id),   -- 주문에 쓰인 옵션은 지울 수 없다
-  INDEX ix_order_item_option (product_option_id)
+  CONSTRAINT uk_sales_order_item_line UNIQUE (sales_order_id, line_no),
+  CONSTRAINT ck_sales_order_item_type CHECK (item_type IN ('NEW', 'STOCK', 'USED', 'CUSTOM')),
+  CONSTRAINT ck_sales_order_item_option CHECK ((item_type = 'CUSTOM') = (product_option_id IS NULL)),
+  CONSTRAINT ck_sales_order_item_qty CHECK (quantity >= 1 AND returned_qty BETWEEN 0 AND quantity),
+  CONSTRAINT ck_sales_order_item_price CHECK (unit_price >= 0),
+  CONSTRAINT fk_sales_order_item_order FOREIGN KEY (sales_order_id) REFERENCES sales_order (id),
+  CONSTRAINT fk_sales_order_item_option FOREIGN KEY (product_option_id) REFERENCES product_option (id),   -- 주문에 쓰인 옵션은 지울 수 없다
+  INDEX ix_sales_order_item_option (product_option_id)
 );
 
 -- 주문 상태가 언제·누구 때문에 바뀌었는지
-CREATE TABLE order_status_history (
+CREATE TABLE sales_order_status_history (
   id          BIGINT AUTO_INCREMENT PRIMARY KEY,
-  order_id    BIGINT      NOT NULL,
+  sales_order_id    BIGINT      NOT NULL,
   status      VARCHAR(20) NOT NULL,             -- 바뀐 뒤 상태
   changed_by  BIGINT      NULL,                 -- 바꾼 직원. 고객·결제 알림·정리 작업이면 비어 있다
   created_at  DATETIME(6) NOT NULL,
-  CONSTRAINT fk_order_status_history_order FOREIGN KEY (order_id) REFERENCES customer_order (id),
-  CONSTRAINT fk_order_status_history_staff FOREIGN KEY (changed_by) REFERENCES account (id),
-  INDEX ix_order_status_history_order (order_id, created_at)
+  CONSTRAINT fk_sales_order_status_history_order FOREIGN KEY (sales_order_id) REFERENCES sales_order (id),
+  CONSTRAINT fk_sales_order_status_history_staff FOREIGN KEY (changed_by) REFERENCES account (id),
+  INDEX ix_sales_order_status_history_order (sales_order_id, created_at)
 );
 
 -- 주문 번호의 그날 순번. 1씩 늘고 건너뛰지 않는다 (AUTO_INCREMENT 는 실패한 INSERT 도 값을 써서 쓰지 않는다)
-CREATE TABLE order_no_sequence (
+CREATE TABLE sales_order_no_sequence (
   order_date  DATE PRIMARY KEY,
   last_no     INT  NOT NULL,
-  CONSTRAINT ck_order_no_sequence_no CHECK (last_no BETWEEN 0 AND 9999)
+  CONSTRAINT ck_sales_order_no_sequence_no CHECK (last_no BETWEEN 0 AND 9999)
 );

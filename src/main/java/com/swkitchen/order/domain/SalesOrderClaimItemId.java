@@ -14,7 +14,7 @@ import lombok.NoArgsConstructor;
 @EqualsAndHashCode
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
-public class OrderClaimItemId implements Serializable {
+public class SalesOrderClaimItemId implements Serializable {
 
     private Long claimId;
 

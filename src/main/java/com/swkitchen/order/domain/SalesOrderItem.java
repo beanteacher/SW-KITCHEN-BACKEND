@@ -25,15 +25,15 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderItem {
+public class SalesOrderItem {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_id", nullable = false, updatable = false)
-    private CustomerOrder order;
+    @JoinColumn(name = "sales_order_id", nullable = false, updatable = false)
+    private SalesOrder order;
 
     // 주문서 순서. 견적 주문은 견적서 No. 그대로
     @Column(nullable = false, updatable = false)
@@ -68,9 +68,9 @@ public class OrderItem {
     private int returnedQty;
 
     /** 장바구니 주문: 지금 옵션의 판매가·품명·규격을 복사한다 */
-    public static OrderItem catalog(CustomerOrder order, int lineNo, ProductOption option, int quantity) {
+    public static SalesOrderItem catalog(SalesOrder order, int lineNo, ProductOption option, int quantity) {
         Dimensions size = option.getDimensions();
-        OrderItem item = new OrderItem();
+        SalesOrderItem item = new SalesOrderItem();
         item.order = order;
         item.lineNo = lineNo;
         item.itemType = ItemType.from(option.getProduct().getSalesType());
@@ -85,8 +85,8 @@ public class OrderItem {
     }
 
     /** 견적 주문: 견적서 줄을 그대로 복사한다. 단가는 견적서 단가다 */
-    public static OrderItem fromEstimate(CustomerOrder order, EstimateItem line) {
-        OrderItem item = new OrderItem();
+    public static SalesOrderItem fromEstimate(SalesOrder order, EstimateItem line) {
+        SalesOrderItem item = new SalesOrderItem();
         item.order = order;
         item.lineNo = line.getLineNo();
         item.itemType = line.getItemType();

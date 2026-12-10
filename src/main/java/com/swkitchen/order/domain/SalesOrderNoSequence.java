@@ -16,7 +16,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderNoSequence {
+public class SalesOrderNoSequence {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
@@ -26,8 +26,8 @@ public class OrderNoSequence {
     @Column(nullable = false)
     private int lastNo;
 
-    public static OrderNoSequence create(LocalDate orderDate) {
-        OrderNoSequence sequence = new OrderNoSequence();
+    public static SalesOrderNoSequence create(LocalDate orderDate) {
+        SalesOrderNoSequence sequence = new SalesOrderNoSequence();
         sequence.orderDate = orderDate;
         return sequence;
     }

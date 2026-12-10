@@ -15,27 +15,27 @@ import lombok.NoArgsConstructor;
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class OrderClaimItem {
+public class SalesOrderClaimItem {
 
     @EmbeddedId
-    private OrderClaimItemId id;
+    private SalesOrderClaimItemId id;
 
     @MapsId("claimId")
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "claim_id")
-    private OrderClaim claim;
+    private SalesOrderClaim claim;
 
     @MapsId("orderItemId")
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_item_id")
-    private OrderItem orderItem;
+    @JoinColumn(name = "sales_order_item_id")
+    private SalesOrderItem orderItem;
 
     @Column(nullable = false, updatable = false)
     private int quantity;
 
-    public static OrderClaimItem create(OrderClaim claim, OrderItem orderItem, int quantity) {
-        OrderClaimItem item = new OrderClaimItem();
-        item.id = new OrderClaimItemId(claim.getId(), orderItem.getId());
+    public static SalesOrderClaimItem create(SalesOrderClaim claim, SalesOrderItem orderItem, int quantity) {
+        SalesOrderClaimItem item = new SalesOrderClaimItem();
+        item.id = new SalesOrderClaimItemId(claim.getId(), orderItem.getId());
         item.claim = claim;
         item.orderItem = orderItem;
         item.quantity = quantity;
