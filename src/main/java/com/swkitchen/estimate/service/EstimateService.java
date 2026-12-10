@@ -25,6 +25,8 @@ import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
 import java.io.IOException;
@@ -63,6 +65,7 @@ public class EstimateService {
     private final EstimateRepository estimateRepository;
     private final EstimateItemRepository itemRepository;
     private final ProductOptionRepository optionRepository;
+    private final SalesOrderRepository orderRepository;
     private final EstimateFileStorage fileStorage;
     private final FileDeleteFailureLogger fileDeleteFailureLogger;
 
@@ -208,6 +211,10 @@ public class EstimateService {
         checkVisible(staffId, estimateRequest);
         if (estimateRequest.getStatus() != EstimateStatus.ASSIGNED && estimateRequest.getStatus() != EstimateStatus.QUOTED) {
             throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
+        // 고객이 결제하는 동안 금액이 바뀌지 않게 한다. [결제하기]도 같은 견적 행을 먼저 잠가 둘이 겹치지 않는다
+        if (orderRepository.existsByEstimateRequestIdAndStatusIn(id, OrderStatus.AWAITING_PAYMENT)) {
+            throw new AppException(ErrorCode.ESTIMATE_PAYMENT_IN_PROGRESS);
         }
         Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
         LocalDateTime lastCompletedAt = estimate == null ? null : estimate.lastCompletedAt();

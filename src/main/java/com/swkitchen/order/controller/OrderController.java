@@ -30,4 +30,13 @@ public class OrderController {
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(window));
     }
+
+    @PostMapping(value = "/estimate", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.PaymentWindowResponse>> createEstimateOrder(
+            @AuthenticationPrincipal Long accountId,
+            @Valid @RequestBody OrderDto.EstimateOrderRequest request) {
+        OrderDto.PaymentWindowResponse window = orderService.createEstimateOrder(accountId, request);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(window));
+    }
 }

@@ -22,5 +22,8 @@ public enum OrderStatus {
     /** 고객·직원에게 보이지 않는 결제 시도 상태. 주문 번호가 없다 */
     public static final Set<OrderStatus> HIDDEN = EnumSet.of(PAYMENT_PENDING, EXPIRED);
 
+    /** 결제가 끝나지 않은 진행 중인 주문. 견적 주문이 이 상태면 견적서를 고칠 수 없다 */
+    public static final Set<OrderStatus> AWAITING_PAYMENT = EnumSet.of(PAYMENT_PENDING, AWAITING_DEPOSIT);
+
     private final String displayName;
 }

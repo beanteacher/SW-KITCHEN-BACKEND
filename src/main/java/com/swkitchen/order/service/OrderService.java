@@ -7,7 +7,12 @@ import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.common.security.CryptoUtil;
+import com.swkitchen.estimate.domain.Estimate;
+import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.domain.EstimateStatus;
 import com.swkitchen.estimate.domain.ItemType;
+import com.swkitchen.estimate.repository.EstimateRepository;
+import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.DeliveryAddress;
@@ -57,6 +62,8 @@ public class OrderService {
     private final AccountIdentityRepository identityRepository;
     private final DeliveryAddressRepository addressRepository;
     private final ProductOptionRepository optionRepository;
+    private final EstimateRequestRepository estimateRequestRepository;
+    private final EstimateRepository estimateRepository;
     private final OrderProperties properties;
 
     /**
@@ -84,13 +91,9 @@ public class OrderService {
             throw new AppException(ErrorCode.ORDER_AMOUNT_CHANGED);
         }
         checkStock(lines, locked);
-        if (request.saveAddress() != null && addressRepository.countByAccountId(accountId) >= DeliveryAddress.MAX_PER_CUSTOMER) {
-            throw new AppException(ErrorCode.ADDRESS_LIMIT_EXCEEDED);
-        }
+        checkAddressLimit(accountId, request.saveAddress());
 
-        String ordererPhone = identityRepository.findById(accountId)
-            .map(AccountIdentity::getPhone)
-            .orElseThrow(() -> new IllegalStateException("고객 계정에 본인확인 정보가 없습니다: " + accountId));
+        String ordererPhone = ordererPhone(accountId);
         SalesOrder order = orderRepository.save(SalesOrder.create(
             customer,
             ordererPhone,
@@ -107,6 +110,58 @@ public class OrderService {
         }
         changeReserved(order, locked, +1);
         return paymentWindow(order, customer, ordererPhone, now);
+    }
+
+    /**
+     * 견적 주문의 [결제하기]. 견적서 품목과 단가를 그대로 복사한다. 재고품·중고품은 견적 완료 때 이미 잡아 두어 다시 잡지 않는다.
+     * 견적 행을 먼저 잠가, 담당자의 [견적 완료]와 겹치지 않고 한 견적에 진행 중인 주문이 하나뿐이게 한다
+     */
+    public OrderDto.PaymentWindowResponse createEstimateOrder(Long accountId, OrderDto.EstimateOrderRequest request) {
+        Account customer = accountRepository.findById(accountId).orElseThrow(() -> new AppException(ErrorCode.UNAUTHORIZED));
+        EstimateRequest estimateRequest = estimateRequestRepository.findWithLockByIdAndCustomerId(request.estimateRequestId(), accountId)
+            .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        if (estimateRequest.getStatus() != EstimateStatus.QUOTED) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_PAYABLE);
+        }
+        // 결제 창을 닫고 다시 누른 예전 시도는 정리한다. 입금을 기다리는 주문이 있으면 새로 결제하지 않는다
+        orderRepository.findByEstimateRequestIdAndStatus(estimateRequest.getId(), OrderStatus.PAYMENT_PENDING).forEach(SalesOrder::expire);
+        if (orderRepository.existsByEstimateRequestIdAndStatusIn(estimateRequest.getId(), Set.of(OrderStatus.AWAITING_DEPOSIT))) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_PAYABLE);
+        }
+        Estimate estimate = estimateRepository.findByEstimateRequestId(estimateRequest.getId())
+            .orElseThrow(() -> new IllegalStateException("견적 완료인데 견적서가 없습니다: " + estimateRequest.getId()));
+        if (!estimate.lastCompletedAt().equals(request.basedOn())) {
+            throw new AppException(ErrorCode.ESTIMATE_MODIFIED);
+        }
+        checkAddressLimit(accountId, request.saveAddress());
+
+        LocalDateTime now = LocalDateTime.now();
+        String ordererPhone = ordererPhone(accountId);
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            customer,
+            ordererPhone,
+            estimateRequest,
+            request.toRecipient(),
+            request.saveAddress() == null ? null : request.saveAddress().toSaveAddress(),
+            estimate.getTotalAmount(),
+            request.paymentMethod(),
+            "ord_" + CryptoUtil.randomToken(PAYMENT_ID_BYTES),
+            properties.cardDueAt(now)));
+        estimate.getItems().forEach(line -> orderItemRepository.save(SalesOrderItem.fromEstimate(order, line)));
+        return paymentWindow(order, customer, ordererPhone, now);
+    }
+
+    private void checkAddressLimit(Long accountId, OrderDto.SaveAddressRequest saveAddress) {
+        if (saveAddress != null && addressRepository.countByAccountId(accountId) >= DeliveryAddress.MAX_PER_CUSTOMER) {
+            throw new AppException(ErrorCode.ADDRESS_LIMIT_EXCEEDED);
+        }
+    }
+
+    /** 주문한 사람 번호는 화면에서 받지 않고 본인확인한 번호를 복사한다 */
+    private String ordererPhone(Long accountId) {
+        return identityRepository.findById(accountId)
+            .map(AccountIdentity::getPhone)
+            .orElseThrow(() -> new IllegalStateException("고객 계정에 본인확인 정보가 없습니다: " + accountId));
     }
 
     /** 장바구니에서 고른 줄. 장바구니 순서대로이고, 장바구니에 없는 옵션은 건너뛴다 (다른 창에서 이미 주문했을 수 있다) */

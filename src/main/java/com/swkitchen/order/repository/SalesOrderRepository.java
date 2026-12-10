@@ -2,6 +2,7 @@ package com.swkitchen.order.repository;
 
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,4 +13,10 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     // 같은 고객이 결제 창을 닫고 다시 [결제하기]를 누르면 예전 장바구니 주문 시도를 찾아 정리한다
     List<SalesOrder> findByCustomerIdAndEstimateRequestIsNullAndStatus(Long customerId, OrderStatus status);
+
+    // 견적의 예전 결제 시도(결제 창이 열린 채 남은 것)를 찾아 정리한다
+    List<SalesOrder> findByEstimateRequestIdAndStatus(Long estimateRequestId, OrderStatus status);
+
+    // 결제 창이 열렸거나 입금을 기다리는 견적 주문이 있으면 견적서를 고치거나 다시 결제할 수 없다
+    boolean existsByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
 }

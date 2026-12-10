@@ -99,6 +99,10 @@ public enum ErrorCode {
     ORDER_AMOUNT_CHANGED(HttpStatus.CONFLICT, "주문서를 연 뒤 상품 가격이 바뀌었습니다. 장바구니에서 바뀐 금액을 확인하고 다시 주문해 주세요."),
     // errors 에 모자란 품목 줄(optionIds[i])과 "남은 수량 1" 을 담는다
     ORDER_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자란 상품이 있습니다."),
+    // 견적 완료가 아닌 견적, 또는 이미 입금을 기다리는 주문이 있는 견적의 [결제하기]
+    ESTIMATE_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 견적입니다."),
+    // 고객이 결제 창을 열었거나 입금을 기다리는 견적은 담당자가 견적서를 고칠 수 없다
+    ESTIMATE_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "고객이 결제 중인 견적이라 고칠 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
