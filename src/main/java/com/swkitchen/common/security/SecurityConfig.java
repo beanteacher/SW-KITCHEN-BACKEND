@@ -55,6 +55,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/member/password-reset").permitAll()
                 // 장바구니는 비회원도 쓴다. 직원 계정은 서비스가 막는다
                 .requestMatchers("/api/v1/cart/**").permitAll()
+                // 포트원 결제 웹훅. 로그인 대신 포트원 서명으로 확인한다
+                .requestMatchers(HttpMethod.POST, "/api/v1/portone/webhook").permitAll()
                 .requestMatchers("/actuator/health", "/error").permitAll()
                 // API 문서. 운영은 application-prod.yml 에서 꺼서 이 주소가 없다
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
