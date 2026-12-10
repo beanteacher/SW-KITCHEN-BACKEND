@@ -2,7 +2,6 @@ package com.swkitchen.order.domain;
 
 import com.swkitchen.estimate.domain.EstimateItem;
 import com.swkitchen.estimate.domain.ItemType;
-import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.ProductOption;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -69,14 +68,13 @@ public class SalesOrderItem {
 
     /** 장바구니 주문: 지금 옵션의 판매가·품명·규격을 복사한다 */
     public static SalesOrderItem catalog(SalesOrder order, int lineNo, ProductOption option, int quantity) {
-        Dimensions size = option.getDimensions();
         SalesOrderItem item = new SalesOrderItem();
         item.order = order;
         item.lineNo = lineNo;
         item.itemType = ItemType.from(option.getProduct().getSalesType());
         item.productOption = option;
         item.itemName = option.getProduct().getName();
-        item.spec = "%d*%d*%d".formatted(size.widthMm(), size.depthMm(), size.heightMm());
+        item.spec = option.getDimensions().spec();
         item.productCode = option.getProductCode();
         item.quantity = quantity;
         item.unitPrice = option.getPrice().getSalePrice();
