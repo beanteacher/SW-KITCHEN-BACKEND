@@ -167,7 +167,7 @@ class MyPageControllerTest {
     void withdraw() throws Exception {
         // 견적이 있어도 탈퇴된다 (견적이 계정을 가리킨다)
         jdbc.update("""
-            INSERT INTO estimate_request (customer_id, status, business_type, zip_code, address, address_detail, region_sido,
+            INSERT INTO estimate_request (customer_account_id, status, business_type, zip_code, address, address_detail, region_sido,
               store_state, store_area, kitchen_area, gas_type, requirement, floor, has_elevator, custom_agreed_at, created_at, updated_at)
             VALUES (?, 'REQUESTED', 'KOREAN', '12773', '경기 광주시', '1층', '경기', 'NEW', 25.0, 6.5, 'LNG', '4구 레인지', '1', FALSE, NOW(), NOW(), NOW())
             """, kim.getId());

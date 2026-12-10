@@ -117,7 +117,7 @@ class EstimateControllerTest {
             .andExpect(jsonPath("$.data.request.files[0].originalName").value("평면도.pdf"))
             .andExpect(jsonPath("$.data.request.files[0].sizeBytes").value(PDF.length));
 
-        Long customerId = jdbc.queryForObject("SELECT customer_id FROM estimate_request", Long.class);
+        Long customerId = jdbc.queryForObject("SELECT customer_account_id FROM estimate_request", Long.class);
         assertThat(customerId).isEqualTo(kim.getId());
     }
 
@@ -127,7 +127,7 @@ class EstimateControllerTest {
         create(kim);
         create(lee);
         create(kim);
-        List<Long> kimsIds = jdbc.queryForList("SELECT id FROM estimate_request WHERE customer_id = ? ORDER BY id DESC", Long.class, kim.getId());
+        List<Long> kimsIds = jdbc.queryForList("SELECT id FROM estimate_request WHERE customer_account_id = ? ORDER BY id DESC", Long.class, kim.getId());
 
         mvc.perform(get("/api/v1/estimate").cookie(accessToken(kim)))
             .andExpect(status().isOk())
@@ -280,7 +280,7 @@ class EstimateControllerTest {
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
 
         // 맡기·취소 기능이 아직 없어 상태를 직접 바꾼다. 읽어 둔 견적은 옛 값이 되므로 비운다
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", staff.getId(), id);
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", staff.getId(), id);
         em.clear();
         update(id, kim)
             .andExpect(status().isConflict())
@@ -300,7 +300,7 @@ class EstimateControllerTest {
         Long id = jdbc.queryForObject("SELECT id FROM estimate_request", Long.class);
         Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
         // 맡기 기능이 아직 없어 상태를 직접 바꾼다. 읽어 둔 견적은 옛 값이 되므로 비운다
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", staff.getId(), id);
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", staff.getId(), id);
         em.clear();
 
         cancel(id, kim)
@@ -309,7 +309,7 @@ class EstimateControllerTest {
             .andExpect(jsonPath("$.data.staffName").value("박담당"))
             .andExpect(jsonPath("$.data.canceledAt").value(endsWith("+09:00")));
 
-        assertThat(jdbc.queryForObject("SELECT staff_id FROM estimate_request", Long.class)).isEqualTo(staff.getId());
+        assertThat(jdbc.queryForObject("SELECT staff_account_id FROM estimate_request", Long.class)).isEqualTo(staff.getId());
         assertThat(jdbc.queryForObject("SELECT canceled_at IS NOT NULL FROM estimate_request", Boolean.class)).isTrue();
     }
 
@@ -330,7 +330,7 @@ class EstimateControllerTest {
 
         // 주문 기능이 아직 없어 상태를 직접 바꾼다
         Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
-        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_id = ? WHERE id = ?", staff.getId(), id);
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_account_id = ? WHERE id = ?", staff.getId(), id);
         em.clear();
         cancel(id, kim)
             .andExpect(status().isConflict())

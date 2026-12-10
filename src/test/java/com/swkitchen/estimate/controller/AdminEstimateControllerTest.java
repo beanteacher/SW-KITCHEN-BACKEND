@@ -149,8 +149,8 @@ class AdminEstimateControllerTest {
         createdAt(xs, "2026-11-17 10:00:00");
         createdAt(ys, "2026-11-16 10:00:00");
         // 맡기 기능이 아직 없어 상태를 직접 바꾼다
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", x.getId(), xs.getId());
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", y.getId(), ys.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", x.getId(), xs.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", y.getId(), ys.getId());
         em.clear();
     }
 
@@ -252,9 +252,9 @@ class AdminEstimateControllerTest {
         assign(older, x)
             .andExpect(status().isOk());
 
-        assertThat(jdbc.queryForMap("SELECT status, staff_id, version, assigned_at IS NOT NULL AS assigned FROM estimate_request WHERE id = ?", older.getId()))
+        assertThat(jdbc.queryForMap("SELECT status, staff_account_id, version, assigned_at IS NOT NULL AS assigned FROM estimate_request WHERE id = ?", older.getId()))
             .containsEntry("status", "ASSIGNED")
-            .containsEntry("staff_id", x.getId())
+            .containsEntry("staff_account_id", x.getId())
             .containsEntry("version", 1)
             .containsEntry("assigned", 1L);
         search(x, "status=REQUESTED")
@@ -271,7 +271,7 @@ class AdminEstimateControllerTest {
         assign(older, y)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_ALREADY_ASSIGNED"));
-        assertThat(jdbc.queryForObject("SELECT staff_id FROM estimate_request WHERE id = ?", Long.class, older.getId())).isEqualTo(x.getId());
+        assertThat(jdbc.queryForObject("SELECT staff_account_id FROM estimate_request WHERE id = ?", Long.class, older.getId())).isEqualTo(x.getId());
 
         // 취소 기능은 고객 쪽에만 있어 상태를 직접 바꾼다
         jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", newer.getId());

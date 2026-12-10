@@ -346,7 +346,7 @@ class EstimateCompleteControllerTest {
         EstimateRequest ordered = requestRepository.save(EstimateRequest.create(customer, sheet()));
         em.flush();
         // 주문 기능이 아직 없어 상태를 직접 바꾼다
-        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_id = ? WHERE id = ?", x.getId(), ordered.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_account_id = ? WHERE id = ?", x.getId(), ordered.getId());
         em.clear();
 
         estimateService.deleteForWithdrawal(kim.getId());

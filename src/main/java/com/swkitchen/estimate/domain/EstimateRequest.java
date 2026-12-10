@@ -37,12 +37,12 @@ public class EstimateRequest {
 
     // 주문 완료된 견적의 고객이 탈퇴하면 비운다 (주문 기록으로 남긴다)
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "customer_id")
+    @JoinColumn(name = "customer_account_id")
     private Account customer;
 
     // 견적 요청 상태에서는 비어 있다
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "staff_id")
+    @JoinColumn(name = "staff_account_id")
     private Account staff;
 
     @Enumerated(EnumType.STRING)

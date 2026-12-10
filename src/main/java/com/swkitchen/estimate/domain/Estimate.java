@@ -63,7 +63,7 @@ public class Estimate {
     private LocalDateTime revisedAt;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "revised_by", nullable = false)
+    @JoinColumn(name = "revised_by_account_id", nullable = false)
     private Account revisedBy;
 
     // 읽기용. 저장·삭제는 EstimateItemRepository 로 하고, 품목이 만들어질 때 함께 맞춘다
