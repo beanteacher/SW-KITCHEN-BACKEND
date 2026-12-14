@@ -70,6 +70,7 @@ public class OrderService {
 
     private static final int PAYMENT_ID_BYTES = 24;
     private static final String CUSTOMER_CANCEL_REASON = "고객 주문 취소";
+    private static final String ESTIMATE_CANCEL_REASON = "견적 취소";
 
     private final SalesOrderRepository orderRepository;
     private final SalesOrderItemRepository orderItemRepository;
@@ -144,6 +145,23 @@ public class OrderService {
             refundRepository.save(cardRefund(order, cancellation, now));
         }
         return OrderDto.DetailResponse.of(order, now.toLocalDate());
+    }
+
+    /**
+     * 직원이 견적을 취소하면 그 견적의 결제 중인 주문도 끝낸다. 결제 창이 열린 시도는 시간 지남으로 두어 뒤늦게 결제되면 결제 확인이 취소하고,
+     * 입금 대기는 주문 취소로 바꾸고 가상계좌를 닫는다. 잡아 둔 수량은 견적 취소가 되돌린다. 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다
+     */
+    public void endForCanceledEstimate(Account staff, Long estimateRequestId) {
+        LocalDateTime now = LocalDateTime.now();
+        orderRepository.findByEstimateRequestIdAndStatus(estimateRequestId, OrderStatus.PAYMENT_PENDING).forEach(SalesOrder::expire);
+        List<SalesOrder> awaiting = orderRepository.findByEstimateRequestIdAndStatus(estimateRequestId, OrderStatus.AWAITING_DEPOSIT);
+        for (SalesOrder order : awaiting) {
+            order.cancel(staff, ESTIMATE_CANCEL_REASON, now);
+            historyRepository.save(SalesOrderStatusHistory.of(order, staff, now));
+        }
+        orderRepository.flush();
+
+        awaiting.forEach(order -> paymentGateway.closeVirtualAccount(order.getPortonePaymentId()));
     }
 
     // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다

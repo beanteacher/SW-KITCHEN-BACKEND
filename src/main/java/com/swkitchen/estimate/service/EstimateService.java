@@ -28,6 +28,7 @@ import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.order.service.OrderService;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
 import java.io.IOException;
@@ -67,6 +68,7 @@ public class EstimateService {
     private final EstimateItemRepository itemRepository;
     private final ProductOptionRepository optionRepository;
     private final SalesOrderRepository orderRepository;
+    private final OrderService orderService;
     private final EstimateFileStorage fileStorage;
     private final FileDeleteFailureLogger fileDeleteFailureLogger;
 
@@ -166,12 +168,13 @@ public class EstimateService {
         return EstimateDto.Response.of(estimateRequest, estimate, null);
     }
 
-    // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다
+    // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다. 결제 중인 견적 주문도 함께 끝낸다
     public EstimateDto.AdminResponse cancelByStaff(Long staffId, Long id) {
         EstimateRequest estimateRequest = requestRepository.findWithLockById(id)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
         checkVisible(staffId, estimateRequest);
         cancel(estimateRequest);
+        orderService.endForCanceledEstimate(accountRepository.getReferenceById(staffId), id);
 
         // 맡기 전에 취소하면 그 뒤로는 관리자만 보지만, 취소한 직원에게는 결과를 돌려준다
         return adminResponse(estimateRequest);

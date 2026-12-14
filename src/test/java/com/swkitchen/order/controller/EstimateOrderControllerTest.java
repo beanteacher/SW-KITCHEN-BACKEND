@@ -3,6 +3,8 @@ package com.swkitchen.order.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -12,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.estimate.domain.Address;
@@ -46,6 +49,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +59,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +72,9 @@ class EstimateOrderControllerTest {
 
     // DB 는 마이크로초까지 저장한다. 화면이 보내는 basedOn 과 맞도록 같은 정밀도로 만든다
     static final LocalDateTime QUOTED_AT = LocalDateTime.now().minusDays(1).truncatedTo(ChronoUnit.MICROS);
+
+    @MockitoBean
+    PaymentGateway paymentGateway;
 
     @Autowired
     MockMvc mvc;
@@ -233,6 +241,42 @@ class EstimateOrderControllerTest {
 
         jdbc.update("UPDATE sales_order SET status = 'CANCELED'");
         detail().andExpect(jsonPath("$.data.orderId").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("직원이 견적을 취소하면 입금 대기 주문도 취소(취소한 직원·사유·상태 기록)하고 가상계좌를 닫는다")
+    void staffCancelClosesDeposit() throws Exception {
+        order(kim, body(QUOTED_AT)).andExpect(status().isCreated());
+        em.flush();
+        jdbc.update("UPDATE sales_order SET status = 'AWAITING_DEPOSIT', order_no = '20261210-0001'");
+        em.clear();
+
+        staffCancel().andExpect(status().isOk());
+        em.flush();
+
+        Map<String, Object> order = jdbc.queryForMap("SELECT status, cancel_reason, canceled_by_account_id, portone_payment_id FROM sales_order");
+        assertThat(order).containsEntry("status", "CANCELED").containsEntry("cancel_reason", "견적 취소").containsEntry("canceled_by_account_id", staff.getId());
+        assertThat(jdbc.queryForObject("SELECT changed_by_account_id FROM sales_order_status_history WHERE status = 'CANCELED'", Long.class)).isEqualTo(staff.getId());
+        assertThat(jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, usedIce.getId())).isZero();
+        verify(paymentGateway).closeVirtualAccount((String) order.get("portone_payment_id"));
+    }
+
+    @Test
+    @DisplayName("직원이 견적을 취소할 때 결제 창이 열린 시도는 시간 지남으로 끝내고 포트원은 부르지 않는다 (뒤늦게 결제되면 결제 확인이 취소한다)")
+    void staffCancelExpiresPending() throws Exception {
+        order(kim, body(QUOTED_AT)).andExpect(status().isCreated());
+        em.flush();
+        em.clear();
+
+        staffCancel().andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("EXPIRED");
+        verifyNoInteractions(paymentGateway);
+    }
+
+    private ResultActions staffCancel() throws Exception {
+        return mvc.perform(post("/api/v1/admin/estimate/" + request.getId() + "/cancel").cookie(accessToken(staff)));
     }
 
     private ResultActions detail() throws Exception {
