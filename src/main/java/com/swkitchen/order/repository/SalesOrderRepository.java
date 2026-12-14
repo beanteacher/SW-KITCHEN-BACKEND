@@ -7,6 +7,8 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
@@ -19,6 +21,9 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
     Optional<SalesOrder> findWithLockByPortonePaymentId(String portonePaymentId);
 
     Optional<SalesOrder> findByIdAndCustomerId(Long id, Long customerId);
+
+    // 주문 내역: 고객에게 보이는 주문만 최신순 (결제 창이 열렸거나 시간이 지난 시도는 빼고)
+    Page<SalesOrder> findByCustomerIdAndStatusNotInOrderByCreatedAtDescIdDesc(Long customerId, Collection<OrderStatus> hidden, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<SalesOrder> findWithLockById(Long id);

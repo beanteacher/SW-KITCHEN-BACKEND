@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -80,6 +81,32 @@ public class OrderDetailReader {
             refunds,
             !order.isEstimateOrder() && CUSTOMER_CANCELABLE.contains(order.getStatus()),
             items.stream().anyMatch(item -> item.claimableQty() > 0));
+    }
+
+    /** 주문 내역 한 줄. 대표 이미지는 첫 카탈로그 품목의 옵션 대표 이미지 (주문제작품만 있으면 없다) */
+    public OrderDto.SummaryResponse summary(SalesOrder order, LocalDate today, UnaryOperator<String> imageUrl) {
+        OrderDto.DetailResponse detail = read(order, today);
+        SalesOrderItem first = order.getItems().get(0);
+        String image = order.getItems().stream()
+            .filter(item -> item.getProductOption() != null)
+            .findFirst()
+            .map(item -> imageUrl.apply(item.getProductOption().getMainImageKey()))
+            .orElse(null);
+        return new OrderDto.SummaryResponse(
+            order.getId(),
+            order.getOrderNo(),
+            order.getCreatedAt(),
+            first.getItemName(),
+            image,
+            order.getItems().size(),
+            order.getTotalAmount(),
+            order.getStatus(),
+            detail.orderType(),
+            detail.estimateName(),
+            order.getCourier(),
+            order.getTrackingNo(),
+            detail.cancelable(),
+            detail.claimable());
     }
 
     /** 신청할 수 있는 수량 = 수량 − 반품된 수량 − 처리 중인 신청 수량. 주문제작품은 반품·교환하지 않는다 */

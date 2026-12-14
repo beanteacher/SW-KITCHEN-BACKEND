@@ -127,6 +127,24 @@ public class OrderDto {
             boolean claimable) {
     }
 
+    /** 주문 내역 한 줄. 버튼 줄은 화면이 cancelable·claimable 로 정한다 */
+    public record SummaryResponse(
+            Long id,
+            String orderNo,
+            LocalDateTime createdAt,
+            String representativeItemName,
+            String representativeImageUrl,
+            int itemCount,
+            long totalAmount,
+            OrderStatus status,
+            OrderType orderType,
+            EstimateName estimateName,
+            String courier,
+            String trackingNo,
+            boolean cancelable,
+            boolean claimable) {
+    }
+
     public enum OrderType {
         CART,
         ESTIMATE
