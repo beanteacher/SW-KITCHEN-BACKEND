@@ -23,6 +23,22 @@
     <appender-ref ref="FILE_DELETE_FAILURE"/>
   </logger>
 
+  <!-- 포트원이 처리 중이라고 받았다가 실패로 끝난 카드 결제 취소. 한 줄이 취소 하나이고, 이 결제 번호로 포트원 콘솔에서 다시 취소한다 -->
+  <appender name="PAYMENT_CANCEL_FAILURE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_DIR}/payment-cancel-failures.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/payment-cancel-failures.%d{yyyy-MM}.log</fileNamePattern>
+      <maxHistory>24</maxHistory>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%d{yyyy-MM-dd HH:mm:ss} %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <logger name="com.swkitchen.common.payment.PaymentCancelFailureLogger" level="INFO">
+    <appender-ref ref="PAYMENT_CANCEL_FAILURE"/>
+  </logger>
+
   <root level="INFO">
     <appender-ref ref="CONSOLE"/>
   </root>

@@ -43,6 +43,7 @@ import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -209,7 +210,8 @@ class PaymentConfirmControllerTest {
         given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(
             PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
             2_690_000,
-            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59))));
+            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59)),
+            List.of()));
 
         confirm(order.id())
             .andExpect(status().isOk())
@@ -231,7 +233,7 @@ class PaymentConfirmControllerTest {
     @DisplayName("결제가 끝나지 않았으면 400 PAYMENT_NOT_COMPLETED 이고 주문은 그대로다")
     void notPaid() throws Exception {
         Order order = createOrder("CARD", null);
-        given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.NOT_PAID, 0, null));
+        given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.NOT_PAID, 0, null, List.of()));
 
         confirm(order.id())
             .andExpect(status().isBadRequest())
@@ -301,7 +303,7 @@ class PaymentConfirmControllerTest {
     }
 
     private static PaymentGateway.Payment paid(long amount) {
-        return new PaymentGateway.Payment(PaymentGateway.Status.PAID, amount, null);
+        return new PaymentGateway.Payment(PaymentGateway.Status.PAID, amount, null, List.of());
     }
 
     private Cookie accessToken(Account account) {

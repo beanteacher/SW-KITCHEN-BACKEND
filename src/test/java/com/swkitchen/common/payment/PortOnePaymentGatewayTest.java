@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +28,7 @@ class PortOnePaymentGatewayTest {
     void paid() throws Exception {
         PaymentGateway.Payment payment = read(PAID).toPayment();
 
-        assertThat(payment).isEqualTo(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 150000, null));
+        assertThat(payment).isEqualTo(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 150000, null, List.of()));
     }
 
     @Test
@@ -70,7 +71,7 @@ class PortOnePaymentGatewayTest {
     }
 
     @Test
-    @DisplayName("취소 성공·처리 중은 취소 번호를 돌려주고, 취소 실패는 업체 오류로 본다")
+    @DisplayName("취소 성공·처리 중은 취소 번호와 상태를 돌려주고, 취소 실패는 업체 오류로 본다")
     void cancellation() throws Exception {
         PortOnePaymentGateway.CancelResponse succeeded = OBJECT_MAPPER.readValue(
             "{\"cancellation\":{\"status\":\"SUCCEEDED\",\"id\":\"c-1\",\"totalAmount\":150000}}",
@@ -82,9 +83,23 @@ class PortOnePaymentGatewayTest {
             "{\"cancellation\":{\"status\":\"FAILED\",\"id\":\"c-3\"}}",
             PortOnePaymentGateway.CancelResponse.class);
 
-        assertThat(succeeded.cancellationId("pay-1")).isEqualTo("c-1");
-        assertThat(requested.cancellationId("pay-1")).isEqualTo("c-2");
-        assertThatThrownBy(() -> failed.cancellationId("pay-1")).isInstanceOf(PaymentGatewayException.class);
+        assertThat(succeeded.toCancellation("pay-1")).isEqualTo(new PaymentGateway.Cancellation("c-1", PaymentGateway.CancelStatus.SUCCEEDED));
+        assertThat(requested.toCancellation("pay-1")).isEqualTo(new PaymentGateway.Cancellation("c-2", PaymentGateway.CancelStatus.REQUESTED));
+        assertThatThrownBy(() -> failed.toCancellation("pay-1")).isInstanceOf(PaymentGatewayException.class);
+    }
+
+    @Test
+    @DisplayName("결제 조회의 취소 내역을 읽고, 모르는 취소 상태는 처리 중으로 본다")
+    void cancellationList() throws Exception {
+        String body = """
+            {"status":"CANCELLED","amount":{"total":150000},"cancellations":[
+              {"status":"SUCCEEDED","id":"c-1"},{"status":"FAILED","id":"c-2"},{"status":"NEW_STATE","id":"c-3"}]}
+            """;
+
+        assertThat(read(body).toPayment().cancellations()).containsExactly(
+            new PaymentGateway.Cancellation("c-1", PaymentGateway.CancelStatus.SUCCEEDED),
+            new PaymentGateway.Cancellation("c-2", PaymentGateway.CancelStatus.FAILED),
+            new PaymentGateway.Cancellation("c-3", PaymentGateway.CancelStatus.REQUESTED));
     }
 
     private static PortOnePaymentGateway.PaymentResponse read(String body) throws Exception {

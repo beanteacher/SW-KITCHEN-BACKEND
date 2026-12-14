@@ -176,18 +176,16 @@ class SalesOrderClaimRefundRepositoryTest {
     }
 
     @Test
-    @DisplayName("계좌는 이체 환불이 대기일 때만 남는다. 카드 환불은 대기일 수 없다")
+    @DisplayName("계좌는 이체 환불이 대기일 때만 남는다. 카드 환불은 처리 중(대기)일 수 있지만 포트원 취소 번호가 꼭 있다")
     void refundConstraints() {
         SalesOrderRefund transfer = refundRepository.saveAndFlush(SalesOrderRefund.transfer(order, null, 750_000, account()));
-        SalesOrderRefund card = refundRepository.saveAndFlush(SalesOrderRefund.card(order, null, 750_000, "cancel-1", NOW));
+        SalesOrderRefund card = refundRepository.saveAndFlush(SalesOrderRefund.cardPending(order, null, 750_000, "cancel-1"));
 
         assertThatThrownBy(() -> jdbc.update(
             "UPDATE sales_order_refund SET status = 'DONE', completed_source = 'STAFF', completed_at = NOW() WHERE id = ?",
             transfer.getId()))
             .hasMessageContaining("ck_sales_order_refund_account");
-        assertThatThrownBy(() -> jdbc.update(
-            "UPDATE sales_order_refund SET status = 'PENDING', completed_source = NULL, completed_at = NULL WHERE id = ?",
-            card.getId()))
+        assertThatThrownBy(() -> jdbc.update("UPDATE sales_order_refund SET portone_cancellation_id = NULL WHERE id = ?", card.getId()))
             .hasMessageContaining("ck_sales_order_refund_card");
     }
 

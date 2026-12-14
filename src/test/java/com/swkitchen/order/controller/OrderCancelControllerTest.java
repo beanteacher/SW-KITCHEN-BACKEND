@@ -129,7 +129,7 @@ class OrderCancelControllerTest {
     @DisplayName("카드로 결제 완료한 주문: 포트원 결제 취소로 바로 환불 완료가 되고, 판매한 재고가 돌아오며 주문 취소가 된다")
     void cancelCard() throws Exception {
         SalesOrder order = paidOrder(PaymentMethod.CARD);
-        given(paymentGateway.cancel("pay-1", 890_000, "고객 주문 취소")).willReturn("cancel-1");
+        given(paymentGateway.cancel("pay-1", 890_000, "고객 주문 취소")).willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.SUCCEEDED));
 
         cancel(order, "{\"version\": %d}".formatted(order.getVersion()))
             .andExpect(status().isOk())
@@ -143,6 +143,22 @@ class OrderCancelControllerTest {
             .containsEntry("portone_cancellation_id", "cancel-1").containsEntry("completed_source", "PORTONE");
         assertThat(stock()).containsEntry("stock_qty", 3).containsEntry("reserved_qty", 0);
         assertThat(jdbc.queryForList("SELECT status FROM sales_order_status_history", String.class)).containsExactly("CANCELED");
+    }
+
+    @Test
+    @DisplayName("카드 취소를 포트원이 처리 중이라고 답하면 주문은 취소되고 환불은 환불 대기로 남는다")
+    void cancelCardRequested() throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.CARD);
+        given(paymentGateway.cancel("pay-1", 890_000, "고객 주문 취소")).willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.REQUESTED));
+
+        cancel(order, "{\"version\": %d}".formatted(order.getVersion()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"))
+            .andExpect(jsonPath("$.data.refunds[0].status").value("PENDING"));
+
+        Map<String, Object> refund = jdbc.queryForMap("SELECT method, status, portone_cancellation_id, completed_source FROM sales_order_refund");
+        assertThat(refund).containsEntry("method", "CARD").containsEntry("status", "PENDING")
+            .containsEntry("portone_cancellation_id", "cancel-1").containsEntry("completed_source", null);
     }
 
     @Test

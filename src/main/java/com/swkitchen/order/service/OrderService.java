@@ -131,10 +131,18 @@ public class OrderService {
         } else if (transferRefund) {
             refundRepository.save(SalesOrderRefund.transfer(order, null, order.getTotalAmount(), request.refundAccount().toRefundAccount()));
         } else {
-            String cancellationId = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), CUSTOMER_CANCEL_REASON);
-            refundRepository.save(SalesOrderRefund.card(order, null, order.getTotalAmount(), cancellationId, now));
+            PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), CUSTOMER_CANCEL_REASON);
+            refundRepository.save(cardRefund(order, cancellation, now));
         }
         return OrderDto.DetailResponse.of(order, now.toLocalDate());
+    }
+
+    // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
+    private static SalesOrderRefund cardRefund(SalesOrder order, PaymentGateway.Cancellation cancellation, LocalDateTime now) {
+        if (cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED) {
+            return SalesOrderRefund.card(order, null, order.getTotalAmount(), cancellation.id(), now);
+        }
+        return SalesOrderRefund.cardPending(order, null, order.getTotalAmount(), cancellation.id());
     }
 
     private SalesOrder findMine(Long customerId, Long orderId) {

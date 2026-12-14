@@ -3,10 +3,13 @@ package com.swkitchen.order.service;
 import com.swkitchen.cart.service.CartService;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.common.payment.PaymentCancelFailureLogger;
 import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.member.service.DeliveryAddressService;
 import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.RefundSource;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
 import com.swkitchen.order.repository.SalesOrderRepository;
@@ -33,6 +36,7 @@ public class PaymentConfirmService {
     private final SalesOrderRepository orderRepository;
     private final SalesOrderStatusHistoryRepository historyRepository;
     private final PaymentGateway paymentGateway;
+    private final PaymentCancelFailureLogger cancelFailureLogger;
     private final OrderNoIssuer orderNoIssuer;
     private final OrderStock orderStock;
     private final CartService cartService;
@@ -57,6 +61,7 @@ public class PaymentConfirmService {
         SalesOrder order = orderRepository.findWithLockByPortonePaymentId(paymentId)
             .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
         LocalDateTime now = LocalDateTime.now();
+        settleCardRefunds(order, payment, now);
 
         switch (payment.status()) {
             case PAID -> onPaid(order, payment, now);
@@ -69,6 +74,32 @@ public class PaymentConfirmService {
             }
         }
         return order;
+    }
+
+    /**
+     * 포트원이 처리 중이라고 받았던 카드 환불을 취소 내역으로 끝낸다. 취소가 끝났다는 웹훅이 이 처리로 온다.
+     * 실패로 끝났으면 환불 대기로 두고 사람이 포트원 콘솔에서 처리하도록 따로 남긴다
+     */
+    private void settleCardRefunds(SalesOrder order, PaymentGateway.Payment payment, LocalDateTime now) {
+        for (SalesOrderRefund refund : order.getRefunds()) {
+            if (!refund.isAwaitingPortOne()) {
+                continue;
+            }
+            payment.cancellations().stream()
+                .filter(cancellation -> refund.getPortoneCancellationId().equals(cancellation.id()))
+                .findFirst()
+                .ifPresent(cancellation -> settleCardRefund(order, refund, cancellation.status(), now));
+        }
+    }
+
+    private void settleCardRefund(SalesOrder order, SalesOrderRefund refund, PaymentGateway.CancelStatus status, LocalDateTime now) {
+        switch (status) {
+            case SUCCEEDED -> refund.complete(RefundSource.PORTONE, null, now);
+            case FAILED -> cancelFailureLogger.record(order.getPortonePaymentId(), refund.getPortoneCancellationId());
+            case REQUESTED -> {
+                // 아직 처리 중이다. 끝나면 포트원이 다시 알린다
+            }
+        }
     }
 
     private void onPaid(SalesOrder order, PaymentGateway.Payment payment, LocalDateTime now) {

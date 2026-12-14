@@ -5,9 +5,13 @@ import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.common.payment.PaymentCancelFailureLogger;
 import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.payment.PaymentGatewayException;
 import com.swkitchen.estimate.domain.Address;
@@ -18,7 +22,9 @@ import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
@@ -33,11 +39,15 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -89,7 +99,25 @@ class PaymentWebhookControllerTest {
     @Autowired
     EntityManager em;
 
+    @Autowired
+    SalesOrderRefundRepository refundRepository;
+
     SalesOrder order;
+
+    // 파일에 쓰는 것은 logback-spring.xml 설정이라, 이 로거로 기록이 나가는지만 본다
+    Logger logger = (Logger) LoggerFactory.getLogger(PaymentCancelFailureLogger.class);
+    ListAppender<ILoggingEvent> recorded = new ListAppender<>();
+
+    @BeforeEach
+    void attach() {
+        recorded.start();
+        logger.addAppender(recorded);
+    }
+
+    @AfterEach
+    void detach() {
+        logger.detachAppender(recorded);
+    }
 
     @BeforeEach
     void setUp() {
@@ -121,7 +149,7 @@ class PaymentWebhookControllerTest {
     @Test
     @DisplayName("서명이 맞는 결제 완료 웹훅이면 결제 확인과 같은 처리로 결제 완료가 된다")
     void paid() throws Exception {
-        given(paymentGateway.fetch("ord_webhook")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 1_800_000, null));
+        given(paymentGateway.fetch("ord_webhook")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 1_800_000, null, List.of()));
 
         webhook(event("Transaction.Paid", "ord_webhook"), true).andExpect(status().isOk());
         em.flush();
@@ -148,14 +176,75 @@ class PaymentWebhookControllerTest {
     @Test
     @DisplayName("결제가 끝나지 않았거나 우리 주문이 아니거나 모르는 알림 종류면 200 으로 넘긴다 (다시 받아도 결과가 같다)")
     void ignoredEvents() throws Exception {
-        given(paymentGateway.fetch("ord_webhook")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.NOT_PAID, 0, null));
-        given(paymentGateway.fetch("ord_unknown")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 1, null));
+        given(paymentGateway.fetch("ord_webhook")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.NOT_PAID, 0, null, List.of()));
+        given(paymentGateway.fetch("ord_unknown")).willReturn(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 1, null, List.of()));
 
         webhook(event("Transaction.Ready", "ord_webhook"), true).andExpect(status().isOk());
         webhook(event("Transaction.Paid", "ord_unknown"), true).andExpect(status().isOk());
         webhook("{\"type\":\"BillingKey.Issued\",\"data\":{\"billingKey\":\"x\"}}", true).andExpect(status().isOk());
 
         assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("PAYMENT_PENDING");
+    }
+
+    @Test
+    @DisplayName("처리 중이던 카드 환불은 취소 완료 웹훅이 오면 포트원 쪽 환불 완료가 된다")
+    void cardRefundSucceeded() throws Exception {
+        canceledWithPendingCardRefund();
+        given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.SUCCEEDED));
+
+        webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
+        em.flush();
+
+        Map<String, Object> refund = jdbc.queryForMap("SELECT status, completed_source, completed_at FROM sales_order_refund");
+        assertThat(refund).containsEntry("status", "DONE").containsEntry("completed_source", "PORTONE");
+        assertThat(refund.get("completed_at")).isNotNull();
+        assertThat(recorded.list).isEmpty();
+    }
+
+    @Test
+    @DisplayName("처리 중이던 카드 취소가 실패로 끝나면 환불 대기로 두고 결제 취소 실패 기록에 남긴다")
+    void cardRefundFailed() throws Exception {
+        canceledWithPendingCardRefund();
+        given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.FAILED));
+
+        webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order_refund", String.class)).isEqualTo("PENDING");
+        assertThat(recorded.list)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .singleElement()
+            .satisfies(message -> assertThat(message).contains("paymentId=ord_webhook").contains("cancellationId=cancel-1"));
+    }
+
+    @Test
+    @DisplayName("아직 처리 중이면 환불 대기 그대로 두고 기록도 남기지 않는다")
+    void cardRefundStillRequested() throws Exception {
+        canceledWithPendingCardRefund();
+        given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.REQUESTED));
+
+        webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order_refund", String.class)).isEqualTo("PENDING");
+        assertThat(recorded.list).isEmpty();
+    }
+
+    /** 카드로 결제한 뒤 고객이 취소했고, 포트원이 취소를 처리 중이라고 답한 주문 */
+    private void canceledWithPendingCardRefund() {
+        LocalDateTime now = LocalDateTime.now();
+        order.pay("20261214-0001", now);
+        order.cancel(null, null, now);
+        refundRepository.save(SalesOrderRefund.cardPending(order, null, 1_800_000, "cancel-1"));
+        em.flush();
+    }
+
+    private static PaymentGateway.Payment cancelledPayment(PaymentGateway.CancelStatus cancelStatus) {
+        return new PaymentGateway.Payment(
+            PaymentGateway.Status.NOT_PAID,
+            1_800_000,
+            null,
+            List.of(new PaymentGateway.Cancellation("cancel-1", cancelStatus)));
     }
 
     private ResultActions webhook(String body, boolean validSignature) throws Exception {
