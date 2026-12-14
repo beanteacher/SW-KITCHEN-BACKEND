@@ -68,7 +68,7 @@ import org.springframework.transaction.annotation.Transactional;
 class OrderCancelControllerTest {
 
     static final String ACCOUNT = """
-        "refundAccount": { "bankCode": "004", "accountNo": "12345678901234", "holder": "김주방" }""";
+        "refundAccount": { "bankCode": "KOOKMIN", "accountNo": "12345678901234", "holder": "김주방" }""";
 
     @MockitoBean
     PaymentGateway paymentGateway;
@@ -160,7 +160,7 @@ class OrderCancelControllerTest {
             .andExpect(jsonPath("$.data.refunds[0].accountNo").doesNotExist());
 
         Map<String, Object> refund = jdbc.queryForMap("SELECT method, status, refund_bank_code, refund_account_no_enc FROM sales_order_refund");
-        assertThat(refund).containsEntry("method", "TRANSFER").containsEntry("status", "PENDING").containsEntry("refund_bank_code", "004");
+        assertThat(refund).containsEntry("method", "TRANSFER").containsEntry("status", "PENDING").containsEntry("refund_bank_code", "KOOKMIN");
         assertThat((String) refund.get("refund_account_no_enc")).isNotBlank().isNotEqualTo("12345678901234");
         verify(paymentGateway, never()).cancel(anyString(), anyLong(), anyString());
     }
@@ -231,10 +231,23 @@ class OrderCancelControllerTest {
     void invalidAccount() throws Exception {
         SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT);
 
-        cancel(order, "{\"version\": %d, \"refundAccount\": { \"bankCode\": \"004\", \"accountNo\": \"123-456\", \"holder\": \"김주방\" }}"
+        cancel(order, "{\"version\": %d, \"refundAccount\": { \"bankCode\": \"KOOKMIN\", \"accountNo\": \"123-456\", \"holder\": \"김주방\" }}"
                 .formatted(order.getVersion()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].field").value("refundAccount.accountNo"));
+    }
+
+    @Test
+    @DisplayName("포트원 은행 코드가 아닌 은행(옛 3자리 숫자 코드 등)은 400 VALIDATION_ERROR 이고 주문은 그대로다")
+    void unknownBank() throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT);
+
+        cancel(order, "{\"version\": %d, \"refundAccount\": { \"bankCode\": \"004\", \"accountNo\": \"12345678901234\", \"holder\": \"김주방\" }}"
+                .formatted(order.getVersion()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("PAID");
     }
 
     /** 결제 완료한 장바구니 주문. 재고품 1개를 판매로 넘겨 재고가 2 다 */

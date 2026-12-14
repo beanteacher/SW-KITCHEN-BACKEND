@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.swkitchen.RepositoryTest;
 import com.swkitchen.category.repository.CategoryRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.Bank;
 import com.swkitchen.order.domain.ClaimReason;
 import com.swkitchen.order.domain.ClaimStatus;
 import com.swkitchen.order.domain.ClaimType;
@@ -219,6 +220,6 @@ class SalesOrderClaimRefundRepositoryTest {
     }
 
     private static RefundAccount account() {
-        return RefundAccount.of("088", "11012345678", "김주방");
+        return RefundAccount.of(Bank.SHINHAN, "11012345678", "김주방");
     }
 }

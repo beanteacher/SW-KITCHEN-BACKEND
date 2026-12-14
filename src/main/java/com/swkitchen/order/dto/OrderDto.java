@@ -4,6 +4,7 @@ import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.ItemType;
 import com.swkitchen.estimate.domain.RequestSheet;
+import com.swkitchen.order.domain.Bank;
 import com.swkitchen.order.domain.ClaimReason;
 import com.swkitchen.order.domain.ClaimStatus;
 import com.swkitchen.order.domain.ClaimType;
@@ -57,9 +58,9 @@ public class OrderDto {
             @Valid RefundAccountRequest refundAccount) {
     }
 
-    /** 직원이 이체해 돌려줄 계좌. 계좌 번호는 숫자만 */
+    /** 직원이 이체해 돌려줄 계좌. 은행은 포트원 은행 코드(Bank)만 받고, 계좌 번호는 숫자만 */
     public record RefundAccountRequest(
-            @NotBlank(message = "은행을 골라 주세요.") @Size(max = 10, message = "은행을 다시 골라 주세요.") String bankCode,
+            @NotNull(message = "은행을 골라 주세요.") Bank bankCode,
             @NotNull(message = "계좌 번호를 입력해 주세요.") @Pattern(regexp = "^\\d{1,20}$", message = "계좌 번호는 숫자만 20자까지 입력해 주세요.") String accountNo,
             @NotBlank(message = "예금주를 입력해 주세요.") @Size(max = 20, message = "예금주는 20자 이하입니다.") String holder) {
 

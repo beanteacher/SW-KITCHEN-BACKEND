@@ -4,6 +4,8 @@ import com.swkitchen.common.security.EncryptedStringConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
 import jakarta.persistence.Embeddable;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -17,8 +19,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefundAccount {
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "refund_bank_code", length = 30)
-    private String bankCode;
+    private Bank bank;
 
     @Convert(converter = EncryptedStringConverter.class)
     @Column(name = "refund_account_no_enc", length = 100)
@@ -27,9 +30,9 @@ public class RefundAccount {
     @Column(name = "refund_holder", length = 50)
     private String holder;
 
-    public static RefundAccount of(String bankCode, String accountNo, String holder) {
+    public static RefundAccount of(Bank bank, String accountNo, String holder) {
         RefundAccount value = new RefundAccount();
-        value.bankCode = bankCode;
+        value.bank = bank;
         value.accountNo = accountNo;
         value.holder = holder;
         return value;
