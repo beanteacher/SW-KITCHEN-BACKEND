@@ -13,6 +13,7 @@ import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.EstimateStatus;
+import com.swkitchen.estimate.domain.ItemType;
 import com.swkitchen.estimate.repository.EstimateRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
@@ -21,13 +22,19 @@ import com.swkitchen.member.domain.DeliveryAddress;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.member.repository.DeliveryAddressRepository;
+import com.swkitchen.order.domain.ClaimType;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.RefundAccount;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderClaim;
+import com.swkitchen.order.domain.SalesOrderClaimItem;
 import com.swkitchen.order.domain.SalesOrderItem;
 import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
+import com.swkitchen.order.repository.SalesOrderClaimItemRepository;
+import com.swkitchen.order.repository.SalesOrderClaimRepository;
 import com.swkitchen.order.repository.SalesOrderItemRepository;
 import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
@@ -38,6 +45,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -77,6 +85,8 @@ public class OrderService {
     private final SalesOrderStatusHistoryRepository historyRepository;
     private final PaymentGateway paymentGateway;
     private final OrderStock orderStock;
+    private final SalesOrderClaimRepository claimRepository;
+    private final SalesOrderClaimItemRepository claimItemRepository;
 
     // ponytail: 줄마다 신청·환불을 따로 읽는다 (한 쪽 20줄이면 40번). 느려지면 주문 id 들로 한 번에 읽는다
     @Transactional(readOnly = true)
@@ -99,10 +109,7 @@ public class OrderService {
      * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
      */
     public OrderDto.DetailResponse cancelMine(Long customerId, Long orderId, OrderDto.CancelRequest request) {
-        SalesOrder order = orderRepository.findWithLockById(orderId)
-            .filter(found -> found.getCustomer() != null && found.getCustomer().getId().equals(customerId))
-            .filter(found -> !OrderStatus.HIDDEN.contains(found.getStatus()))
-            .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        SalesOrder order = findMineForUpdate(customerId, orderId);
         if (!order.isCancelableByCustomer()) {
             throw new AppException(ErrorCode.ORDER_NOT_CANCELABLE);
         }
@@ -143,6 +150,81 @@ public class OrderService {
             return SalesOrderRefund.card(order, null, order.getTotalAmount(), cancellation.id(), now);
         }
         return SalesOrderRefund.cardPending(order, null, order.getTotalAmount(), cancellation.id());
+    }
+
+    /**
+     * 고객 [반품·교환 신청]. 돈과 재고는 움직이지 않고 신청만 남긴다. 환불·재고는 직원이 승인할 때 한다.
+     * 주문을 잠가서 두 창에서 함께 신청해도 신청할 수 있는 수량을 넘지 않게 한다
+     */
+    public OrderDto.DetailResponse claimMine(Long customerId, Long orderId, OrderDto.ClaimRequest request) {
+        SalesOrder order = findMineForUpdate(customerId, orderId);
+        LocalDate today = LocalDate.now();
+        if (!order.isClaimWindowOpen(today)) {
+            throw new AppException(ErrorCode.CLAIM_NOT_ALLOWED);
+        }
+        List<SalesOrderItem> claimItems = findClaimItems(order, request.items());
+        checkClaimableQty(order, claimItems, request.items(), today);
+        boolean transferRefund = request.claimType() == ClaimType.RETURN && order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT;
+        if (transferRefund && request.refundAccount() == null) {
+            throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
+        }
+
+        RefundAccount refundAccount = transferRefund ? request.refundAccount().toRefundAccount() : null;
+        SalesOrderClaim claim = claimRepository.save(SalesOrderClaim.create(
+            order,
+            request.claimType(),
+            request.reasonType(),
+            request.reasonDetail().strip(),
+            refundAccount,
+            LocalDateTime.now()));
+        for (int i = 0; i < claimItems.size(); i++) {
+            claimItemRepository.save(SalesOrderClaimItem.create(claim, claimItems.get(i), request.items().get(i).quantity()));
+        }
+        return OrderDto.DetailResponse.of(order, today);
+    }
+
+    // 이 주문의 품목이 아니거나 같은 품목을 두 번 보내면 화면이 잘못 만든 요청이다
+    private static List<SalesOrderItem> findClaimItems(SalesOrder order, List<OrderDto.ClaimItemRequest> requested) {
+        Map<Long, SalesOrderItem> itemsById = order.getItems().stream()
+            .collect(Collectors.toMap(SalesOrderItem::getId, Function.identity()));
+        Set<Long> seen = new HashSet<>();
+        List<SalesOrderItem> found = new ArrayList<>();
+        List<ErrorResponse.FieldError> errors = new ArrayList<>();
+        for (int i = 0; i < requested.size(); i++) {
+            Long orderItemId = requested.get(i).orderItemId();
+            SalesOrderItem item = itemsById.get(orderItemId);
+            if (item == null || !seen.add(orderItemId)) {
+                errors.add(new ErrorResponse.FieldError("items[%d].orderItemId".formatted(i), "신청할 수 없는 상품입니다."));
+            }
+            found.add(item);
+        }
+        if (!errors.isEmpty()) {
+            throw new AppException(ErrorCode.VALIDATION_ERROR, errors);
+        }
+        return found;
+    }
+
+    private static void checkClaimableQty(SalesOrder order, List<SalesOrderItem> items, List<OrderDto.ClaimItemRequest> requested, LocalDate today) {
+        List<ErrorResponse.FieldError> errors = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            SalesOrderItem item = items.get(i);
+            int claimableQty = order.claimableQty(item, today);
+            if (requested.get(i).quantity() > claimableQty) {
+                String message = item.getItemType() == ItemType.CUSTOM ? "주문제작품은 반품·교환할 수 없습니다" : "남은 수량 " + claimableQty + "개 - 수량을 줄여 주세요";
+                errors.add(new ErrorResponse.FieldError("items[%d].quantity".formatted(i), message));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new AppException(ErrorCode.CLAIM_NOT_ALLOWED, errors);
+        }
+    }
+
+    // 취소·신청처럼 주문을 바꾸는 요청은 잠근 뒤 판단한다
+    private SalesOrder findMineForUpdate(Long customerId, Long orderId) {
+        return orderRepository.findWithLockById(orderId)
+            .filter(order -> order.getCustomer() != null && order.getCustomer().getId().equals(customerId))
+            .filter(order -> !OrderStatus.HIDDEN.contains(order.getStatus()))
+            .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
     }
 
     private SalesOrder findMine(Long customerId, Long orderId) {

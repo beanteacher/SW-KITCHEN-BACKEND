@@ -19,6 +19,7 @@ import com.swkitchen.order.domain.SalesOrderClaim;
 import com.swkitchen.order.domain.SalesOrderItem;
 import com.swkitchen.order.domain.SalesOrderRefund;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -67,6 +68,21 @@ public class OrderDto {
         public RefundAccount toRefundAccount() {
             return RefundAccount.of(bankCode, accountNo, holder.strip());
         }
+    }
+
+    /** 고객 [반품·교환 신청]. 환불 계좌는 계좌 입금으로 낸 주문의 반품만 쓰고, 그 밖에는 보내도 버린다 */
+    public record ClaimRequest(
+            @NotNull(message = "반품·교환을 골라 주세요.") ClaimType claimType,
+            @NotNull(message = "사유를 선택해 주세요.") ClaimReason reasonType,
+            @NotBlank(message = "설명을 입력해 주세요.") @Size(max = 1000, message = "설명은 1,000자 이하입니다.") String reasonDetail,
+            @AssertTrue(message = "안내를 확인하고 체크해 주세요.") boolean noticeAgreed,
+            @NotEmpty(message = "반품할 상품을 선택해 주세요.") List<@NotNull @Valid ClaimItemRequest> items,
+            @Valid RefundAccountRequest refundAccount) {
+    }
+
+    public record ClaimItemRequest(
+            @NotNull Long orderItemId,
+            @NotNull @Min(value = 1, message = "수량은 1개 이상입니다.") Integer quantity) {
     }
 
     /**

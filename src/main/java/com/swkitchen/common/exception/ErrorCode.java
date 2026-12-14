@@ -119,6 +119,8 @@ public enum ErrorCode {
     REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "환불받을 계좌를 입력해 주세요."),
     // 화면을 연 뒤 다른 직원·고객·정리 작업이 주문을 먼저 바꿨다
     ORDER_MODIFIED(HttpStatus.CONFLICT, "주문 상태가 바뀌었습니다. 다시 불러와 주세요."),
+    // 배송 완료가 아니거나 신청 기간이 지났다. 품목 문제(주문제작품·수량 초과)면 errors 에 items[i].quantity 와 남은 수량을 담는다
+    CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "배송 완료일부터 7일이 지나 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

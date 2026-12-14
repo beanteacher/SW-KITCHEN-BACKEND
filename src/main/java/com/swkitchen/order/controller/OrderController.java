@@ -74,6 +74,16 @@ public class OrderController {
         return ResponseEntity.ok(ApiResponse.success(detail));
     }
 
+    @PostMapping(value = "/{id}/claim", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.DetailResponse>> claimMine(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.ClaimRequest request) {
+        OrderDto.DetailResponse detail = orderService.claimMine(accountId, id, request);
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(detail));
+    }
+
     /** 결제 창이 끝나면 화면이 부른다. 서버가 결제 업체에 직접 물어 판정한다 */
     @PostMapping("/{id}/payment")
     public ResponseEntity<ApiResponse<OrderDto.DetailResponse>> confirmPayment(
