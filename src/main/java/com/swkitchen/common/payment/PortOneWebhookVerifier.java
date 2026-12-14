@@ -1,15 +1,10 @@
 package com.swkitchen.common.payment;
 
 import com.swkitchen.common.identity.PortOneProperties;
-import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
+import com.swkitchen.common.security.CryptoUtil;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -54,8 +49,7 @@ public class PortOneWebhookVerifier {
 
     private static boolean matches(byte[] expected, String encoded) {
         try {
-            // 앞에서 몇 글자가 맞았는지 걸린 시간으로 알 수 없게 끝까지 비교한다
-            return MessageDigest.isEqual(expected, Base64.getDecoder().decode(encoded));
+            return CryptoUtil.constantTimeEquals(expected, Base64.getDecoder().decode(encoded));
         } catch (IllegalArgumentException e) {
             return false;
         }
@@ -64,10 +58,8 @@ public class PortOneWebhookVerifier {
     private static byte[] sign(String secret, String content) {
         String key = secret.startsWith(SECRET_PREFIX) ? secret.substring(SECRET_PREFIX.length()) : secret;
         try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(Base64.getDecoder().decode(key), "HmacSHA256"));
-            return mac.doFinal(content.getBytes(StandardCharsets.UTF_8));
-        } catch (NoSuchAlgorithmException | InvalidKeyException | IllegalArgumentException e) {
+            return CryptoUtil.hmacSha256(Base64.getDecoder().decode(key), content);
+        } catch (IllegalArgumentException e) {
             throw new IllegalStateException("웹훅 서명 키 형식이 맞지 않습니다", e);
         }
     }

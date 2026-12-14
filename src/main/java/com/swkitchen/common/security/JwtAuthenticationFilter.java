@@ -6,6 +6,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -29,7 +30,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         Cookie cookie = WebUtils.getCookie(request, AuthCookies.ACCESS_TOKEN);
         if (cookie != null) {
             jwtProvider.parse(cookie.getValue()).ifPresent(claims -> {
-                var authorities = properties.permissionsOf(claims.role()).stream()
+                List<SimpleGrantedAuthority> authorities = properties.permissionsOf(claims.role()).stream()
                     .map(SimpleGrantedAuthority::new)
                     .toList();
                 SecurityContextHolder.getContext().setAuthentication(

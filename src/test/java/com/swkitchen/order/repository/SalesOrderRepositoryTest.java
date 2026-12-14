@@ -18,6 +18,7 @@ import com.swkitchen.product.repository.ProductOptionRepository;
 import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -180,7 +181,7 @@ class SalesOrderRepositoryTest {
     void refundWithinTotal() {
         SalesOrder order = orderRepository.saveAndFlush(fx.cardOrder("pay-1", 890_000));
         order.pay("20261210-0001", NOW);
-        order.addRefund(890_001);
+        order.increaseRefundedAmount(890_001);
 
         assertThatThrownBy(() -> orderRepository.saveAndFlush(order))
             .hasMessageContaining("ck_sales_order_amount");
@@ -246,7 +247,7 @@ class SalesOrderRepositoryTest {
         historyRepository.saveAndFlush(SalesOrderStatusHistory.of(order, fx.staff(), NOW.plusHours(1)));
         em.clear();
 
-        var history = historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
+        List<SalesOrderStatusHistory> history = historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
 
         assertThat(history).extracting(SalesOrderStatusHistory::getStatus).containsExactly(OrderStatus.PAID, OrderStatus.READY);
         assertThat(history.get(0).getChangedBy()).isNull();

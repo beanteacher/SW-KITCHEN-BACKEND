@@ -45,6 +45,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -313,7 +314,7 @@ class CartControllerTest {
     }
 
     private ResultActions add(Account account, Cookie guest, ProductOption option, int quantity) throws Exception {
-        var request = post("/api/v1/cart/item")
+        MockHttpServletRequestBuilder request = post("/api/v1/cart/item")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"productOptionId\":%d,\"quantity\":%d}".formatted(option.getId(), quantity));
         if (account != null) {

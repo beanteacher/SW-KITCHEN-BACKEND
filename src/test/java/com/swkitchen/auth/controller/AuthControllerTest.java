@@ -44,6 +44,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 // 테스트는 로컬 설정으로 켜지지만, 쿠키 모양은 운영(Secure 켬)과 같게 확인한다
@@ -398,7 +399,7 @@ class AuthControllerTest {
     }
 
     private ResultActions changePassword(String current, String next, Cookie... cookies) throws Exception {
-        var request = patch("/api/v1/auth/password")
+        MockHttpServletRequestBuilder request = patch("/api/v1/auth/password")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"currentPassword\":\"" + current + "\",\"newPassword\":\"" + next + "\"}");
         if (cookies.length > 0) {

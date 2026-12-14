@@ -152,7 +152,7 @@ class CartRepositoryTest {
             .hasMessageContaining("ck_cart_item_qty");
         em.clear();
 
-        CartItem merged = itemRepository.saveAndFlush(CartItem.create(em.find(Cart.class, cart.getId()), em.find(ProductOption.class, table.getId()), 99, NOW));
+        CartItem merged = itemRepository.saveAndFlush(CartItem.create(cartRepository.findById(cart.getId()).orElseThrow(), em.find(ProductOption.class, table.getId()), 99, NOW));
         merged.addQuantity(99);
         itemRepository.saveAndFlush(merged);
         em.clear();

@@ -238,8 +238,8 @@ public class EstimateDto {
     public record AdminSearchRequest(
             @NotNull(message = "탭을 골라 주세요.") EstimateStatus status,
             @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
-            String regionSido,
-            String regionSigungu,
+            @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
+            @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
             AdminOrderBy orderBy) {
 
         public AdminSearchRequest {
@@ -271,8 +271,8 @@ public class EstimateDto {
             LocalDate from,
             LocalDate to,
             @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
-            String regionSido,
-            String regionSigungu,
+            @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
+            @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
             AdminOrderBy orderBy) {
 
         public AllSearchRequest {

@@ -25,6 +25,7 @@ import com.swkitchen.member.support.MemberFixtures;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -143,7 +144,7 @@ class IdentityVerificationControllerTest {
         accountIdentityRepository.saveAndFlush(AccountIdentity.create(
             account, CryptoUtil.sha256("ci-kim"), LocalDate.of(1990, 5, 12), Gender.M, "01012345678", false, LocalDateTime.now()));
 
-        var row = jdbc.queryForMap("SELECT ci_hash, birth_date_enc, phone_enc FROM account_identity WHERE account_id = ?",
+        Map<String, Object> row = jdbc.queryForMap("SELECT ci_hash, birth_date_enc, phone_enc FROM account_identity WHERE account_id = ?",
             account.getId());
         assertThat((String) row.get("birth_date_enc")).doesNotContain("1990");
         assertThat((String) row.get("phone_enc")).doesNotContain("0101234");

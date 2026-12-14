@@ -40,8 +40,7 @@ public class MemberController {
     }
 
     @GetMapping("/find-id")
-    public ResponseEntity<ApiResponse<SignupDto.FindIdResponse>> findId(
-            @CookieValue(name = VERIFIED_IDENTITY, required = false) String verifiedIdentity) {
+    public ResponseEntity<ApiResponse<SignupDto.FindIdResponse>> findId(@CookieValue(name = VERIFIED_IDENTITY, required = false) String verifiedIdentity) {
         SignupDto.FindIdResponse result = signupService.findId(verifiedIdentity);
 
         return ResponseEntity.ok(ApiResponse.success(result));

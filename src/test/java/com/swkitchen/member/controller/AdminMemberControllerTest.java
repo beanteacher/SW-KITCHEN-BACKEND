@@ -1,6 +1,7 @@
 package com.swkitchen.member.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -143,7 +144,7 @@ class AdminMemberControllerTest {
 
         assertThat(privacyAuditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getUserId, PrivacyAuditLog::getStatus)
-            .containsExactly(org.assertj.core.groups.Tuple.tuple("kitchen01", 403));
+            .containsExactly(tuple("kitchen01", 403));
     }
 
     private Cookie accessToken(Account account) {

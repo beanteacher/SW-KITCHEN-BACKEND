@@ -45,8 +45,10 @@ public class CartService {
     /** 볼 때도 마지막으로 쓴 시각을 새로 적는다. 비회원은 여기서 6시간을 다시 센다 */
     public CartDto.Result get(Long accountId, String guestKey) {
         Owner owner = owner(accountId, guestKey);
-        Optional<Cart> cart = owner.find();
-        cart.ifPresent(found -> found.touch(LocalDateTime.now()));
+        Cart cart = owner.find().orElse(null);
+        if (cart != null) {
+            cart.touch(LocalDateTime.now());
+        }
         return result(cart, owner);
     }
 
@@ -67,7 +69,7 @@ public class CartService {
         } else {
             cartItemRepository.save(CartItem.create(cart, option, request.quantity(), now));
         }
-        return result(Optional.of(cart), owner);
+        return result(cart, owner);
     }
 
     /** 살 수 있는 수량 이하로만 바꾼다. 로그인 때 합쳐 넘어 있는 줄도 이 수량으로 줄여야 주문할 수 있다 */
@@ -79,21 +81,21 @@ public class CartService {
 
         item.changeQuantity(request.quantity());
         cart.touch(LocalDateTime.now());
-        return result(Optional.of(cart), owner);
+        return result(cart, owner);
     }
 
     /** 장바구니에 없는 옵션은 건너뛴다 (다른 창에서 이미 뺐을 수 있다) */
     public CartDto.Result remove(Long accountId, String guestKey, Collection<Long> productOptionIds) {
         Owner owner = owner(accountId, guestKey);
-        Optional<Cart> cart = owner.find();
-        cart.ifPresent(found -> {
-            List<CartItem> removed = found.getItems().stream()
+        Cart cart = owner.find().orElse(null);
+        if (cart != null) {
+            List<CartItem> removed = cart.getItems().stream()
                 .filter(item -> productOptionIds.contains(item.getProductOption().getId()))
                 .toList();
             cartItemRepository.deleteAll(removed);
-            found.removeItems(removed);
-            found.touch(LocalDateTime.now());
-        });
+            cart.removeItems(removed);
+            cart.touch(LocalDateTime.now());
+        }
         return result(cart, owner);
     }
 
@@ -170,12 +172,13 @@ public class CartService {
         throw new AppException(ErrorCode.CART_QTY_EXCEEDED, List.of(new ErrorResponse.FieldError("quantity", message)));
     }
 
-    private CartDto.Result result(Optional<Cart> cart, Owner owner) {
-        CartDto.Response response = cart
-            .map(found -> new CartDto.Response(found.getItems().stream()
+    /** cart 는 아직 장바구니가 없으면 null */
+    private CartDto.Result result(Cart cart, Owner owner) {
+        CartDto.Response response = cart == null
+            ? CartDto.Response.EMPTY
+            : new CartDto.Response(cart.getItems().stream()
                 .map(item -> CartDto.ItemResponse.of(item, imageProperties::urlOf))
-                .toList()))
-            .orElse(CartDto.Response.EMPTY);
+                .toList());
         return new CartDto.Result(response, owner.cookieKey(cart));
     }
 
@@ -213,8 +216,8 @@ public class CartService {
         }
 
         /** 비회원이고 장바구니가 있을 때만 쿠키로 줄 값. 장바구니가 없으면 쿠키를 만들지 않는다 */
-        String cookieKey(Optional<Cart> cart) {
-            return account == null && cart.isPresent() ? guestKey : null;
+        String cookieKey(Cart cart) {
+            return account == null && cart != null ? guestKey : null;
         }
     }
 }

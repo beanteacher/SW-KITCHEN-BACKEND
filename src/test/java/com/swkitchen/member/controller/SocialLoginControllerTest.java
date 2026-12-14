@@ -45,6 +45,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -229,7 +230,7 @@ class SocialLoginControllerTest {
     }
 
     private Started mvcStart(String returnUrl, boolean reauth, Cookie... cookies) throws Exception {
-        var request = get("/api/v1/auth/oauth/kakao").param("returnUrl", returnUrl);
+        MockHttpServletRequestBuilder request = get("/api/v1/auth/oauth/kakao").param("returnUrl", returnUrl);
         if (reauth) {
             request.param("purpose", "reauth");
         }

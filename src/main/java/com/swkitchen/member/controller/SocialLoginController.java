@@ -66,7 +66,7 @@ public class SocialLoginController {
         SocialLoginDto.CallbackResult result =
             socialLoginService.callback(providerOf(provider), code, state, stateCookie, accountId);
 
-        var response = ResponseEntity.status(HttpStatus.FOUND)
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.FOUND)
             .location(URI.create(result.redirectUrl()))
             .header(HttpHeaders.SET_COOKIE, authCookies.clearOAuthState().toString());
         if (result.login() != null) {

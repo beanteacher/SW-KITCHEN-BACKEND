@@ -27,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -141,7 +142,7 @@ class SignupControllerTest {
     }
 
     private ResultActions signup(Cookie verified, String userId, String password, String agreements) throws Exception {
-        var request = post("/api/v1/member")
+        MockHttpServletRequestBuilder request = post("/api/v1/member")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"userId\":\"" + userId + "\",\"password\":\"" + password + "\",\"agreements\":" + agreements + "}");
         if (verified != null) {

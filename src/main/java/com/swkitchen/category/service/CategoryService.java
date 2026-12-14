@@ -144,7 +144,7 @@ public class CategoryService {
     private boolean hasProducts(Category category) {
         List<Long> categoryIds = new ArrayList<>(List.of(category.getId()));
         if (category.isTop()) {
-            categoryRepository.findByParentId(category.getId()).forEach(child -> categoryIds.add(child.getId()));
+            category.getChildren().forEach(child -> categoryIds.add(child.getId()));
         }
         return productRepository.existsByCategoryIdIn(categoryIds);
     }
