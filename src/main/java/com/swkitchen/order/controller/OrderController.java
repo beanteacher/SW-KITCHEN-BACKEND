@@ -84,6 +84,15 @@ public class OrderController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(detail));
     }
 
+    @PostMapping("/{id}/cart")
+    public ResponseEntity<ApiResponse<OrderDto.RecartResponse>> recartMine(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id) {
+        OrderDto.RecartResponse result = orderService.recartMine(accountId, id);
+
+        return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
     /** 결제 창이 끝나면 화면이 부른다. 서버가 결제 업체에 직접 물어 판정한다 */
     @PostMapping("/{id}/payment")
     public ResponseEntity<ApiResponse<OrderDto.DetailResponse>> confirmPayment(

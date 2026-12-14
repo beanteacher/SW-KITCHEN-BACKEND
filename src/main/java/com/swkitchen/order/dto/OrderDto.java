@@ -349,6 +349,22 @@ public class OrderDto {
         }
     }
 
+    /** 지난 주문의 [장바구니 담기]. 줄인 품목은 added 에 담은 수량으로, skipped 에 QTY_REDUCED 로 함께 있다. added 가 비면 하나도 못 담았다 */
+    public record RecartResponse(List<RecartAdded> added, List<RecartSkipped> skipped) {
+    }
+
+    public record RecartAdded(String itemName, int quantity) {
+    }
+
+    public record RecartSkipped(String itemName, RecartSkipReason reason) {
+    }
+
+    /** UNAVAILABLE: 판매가 끝남(보이는 수량 0). QTY_REDUCED: 장바구니에 담긴 수량까지 더해 살 수 있는 수량을 넘어 줄이거나 담지 않음 */
+    public enum RecartSkipReason {
+        UNAVAILABLE,
+        QTY_REDUCED
+    }
+
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value;
     }

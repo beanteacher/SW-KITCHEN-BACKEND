@@ -3,6 +3,7 @@ package com.swkitchen.order.service;
 import com.swkitchen.cart.domain.Cart;
 import com.swkitchen.cart.domain.CartItem;
 import com.swkitchen.cart.repository.CartRepository;
+import com.swkitchen.cart.service.CartService;
 import com.swkitchen.common.config.ImageProperties;
 import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.dto.PageResponse;
@@ -73,6 +74,7 @@ public class OrderService {
     private final SalesOrderRepository orderRepository;
     private final SalesOrderItemRepository orderItemRepository;
     private final CartRepository cartRepository;
+    private final CartService cartService;
     private final AccountRepository accountRepository;
     private final AccountIdentityRepository identityRepository;
     private final DeliveryAddressRepository addressRepository;
@@ -220,6 +222,34 @@ public class OrderService {
     }
 
     // 취소·신청처럼 주문을 바꾸는 요청은 잠근 뒤 판단한다
+    /**
+     * 장바구니 주문의 [장바구니 담기]. 상태와 상관없이 품목을 주문 때 수량으로 담는다 (가격은 지금 판매가).
+     * 판매가 끝난 품목은 건너뛰고, 살 수 있는 수량을 넘는 품목은 그만큼으로 줄인다
+     */
+    public OrderDto.RecartResponse recartMine(Long customerId, Long orderId) {
+        SalesOrder order = findMine(customerId, orderId);
+        if (order.isEstimateOrder()) {
+            throw new AppException(ErrorCode.ORDER_NOT_RECARTABLE);
+        }
+        List<OrderDto.RecartAdded> added = new ArrayList<>();
+        List<OrderDto.RecartSkipped> skipped = new ArrayList<>();
+        for (SalesOrderItem item : order.getItems()) {
+            ProductOption option = item.getProductOption();
+            if (option.purchasableQty() == 0) {
+                skipped.add(new OrderDto.RecartSkipped(item.getItemName(), OrderDto.RecartSkipReason.UNAVAILABLE));
+                continue;
+            }
+            int quantity = cartService.addUpToPurchasable(customerId, option, item.getQuantity());
+            if (quantity > 0) {
+                added.add(new OrderDto.RecartAdded(item.getItemName(), quantity));
+            }
+            if (quantity < item.getQuantity()) {
+                skipped.add(new OrderDto.RecartSkipped(item.getItemName(), OrderDto.RecartSkipReason.QTY_REDUCED));
+            }
+        }
+        return new OrderDto.RecartResponse(added, skipped);
+    }
+
     private SalesOrder findMineForUpdate(Long customerId, Long orderId) {
         return orderRepository.findWithLockById(orderId)
             .filter(order -> order.getCustomer() != null && order.getCustomer().getId().equals(customerId))

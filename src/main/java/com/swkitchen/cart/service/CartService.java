@@ -72,6 +72,28 @@ public class CartService {
         return result(cart, owner);
     }
 
+    /**
+     * 지난 주문의 [장바구니 담기]. 담기와 달리 막지 않고, 이미 담긴 수량과 더해 살 수 있는 수량을 넘지 않는 만큼만 담는다.
+     * 담은 수량을 돌려준다 (0 이면 담지 않았고, 장바구니도 새로 만들지 않는다)
+     */
+    public int addUpToPurchasable(Long customerId, ProductOption option, int quantity) {
+        Optional<Cart> found = cartRepository.findByAccountId(customerId);
+        Optional<CartItem> existing = found.flatMap(cart -> findItem(cart, option.getId()));
+        int added = Math.min(quantity, option.purchasableQty() - existing.map(CartItem::getQuantity).orElse(0));
+        if (added <= 0) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Cart cart = found.orElseGet(() -> cartRepository.save(Cart.forMember(accountRepository.getReferenceById(customerId), now)));
+        cart.touch(now);
+        if (existing.isPresent()) {
+            existing.get().addQuantity(added);
+        } else {
+            cartItemRepository.save(CartItem.create(cart, option, added, now));
+        }
+        return added;
+    }
+
     /** 살 수 있는 수량 이하로만 바꾼다. 로그인 때 합쳐 넘어 있는 줄도 이 수량으로 줄여야 주문할 수 있다 */
     public CartDto.Result changeQuantity(Long accountId, String guestKey, Long productOptionId, CartDto.QuantityRequest request) {
         Owner owner = owner(accountId, guestKey);
