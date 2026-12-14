@@ -3,6 +3,7 @@ package com.swkitchen.order.repository;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +19,15 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
     Optional<SalesOrder> findWithLockByPortonePaymentId(String portonePaymentId);
 
     Optional<SalesOrder> findByIdAndCustomerId(Long id, Long customerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<SalesOrder> findWithLockById(Long id);
+
+    // 결제 마감이 지난 결제 창·입금 대기 주문 (정리 작업)
+    List<SalesOrder> findByStatusInAndPayDueAtBefore(Collection<OrderStatus> statuses, LocalDateTime now);
+
+    // 고객·직원에게 보이지 않는 오래된 결제 시도 (정리 작업)
+    List<SalesOrder> findByStatusAndCreatedAtBefore(OrderStatus status, LocalDateTime before);
 
     // 같은 고객이 결제 창을 닫고 다시 [결제하기]를 누르면 예전 장바구니 주문 시도를 찾아 정리한다
     List<SalesOrder> findByCustomerIdAndEstimateRequestIsNullAndStatus(Long customerId, OrderStatus status);
