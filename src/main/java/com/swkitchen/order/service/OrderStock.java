@@ -41,6 +41,12 @@ public class OrderStock {
         stocked(order).forEach(item -> options.get(item.getProductOption().getId()).changeReservedQty(-item.getQuantity()));
     }
 
+    /** 결제가 끝난 뒤 취소했다. 판매로 넘긴 수량을 재고로 되돌린다 (견적 주문도 판매로 넘겼으므로 같다) */
+    public void restock(SalesOrder order) {
+        Map<Long, ProductOption> options = lock(order);
+        stocked(order).forEach(item -> options.get(item.getProductOption().getId()).restock(item.getQuantity()));
+    }
+
     private Map<Long, ProductOption> lock(SalesOrder order) {
         Set<Long> ids = stocked(order).map(item -> item.getProductOption().getId()).collect(Collectors.toCollection(TreeSet::new));
         if (ids.isEmpty()) {

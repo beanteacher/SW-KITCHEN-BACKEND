@@ -64,6 +64,16 @@ public class OrderController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(window));
     }
 
+    @PostMapping(value = "/{id}/cancel", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.DetailResponse>> cancelMine(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.CancelRequest request) {
+        OrderDto.DetailResponse detail = orderService.cancelMine(accountId, id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
     /** 결제 창이 끝나면 화면이 부른다. 서버가 결제 업체에 직접 물어 판정한다 */
     @PostMapping("/{id}/payment")
     public ResponseEntity<ApiResponse<OrderDto.DetailResponse>> confirmPayment(

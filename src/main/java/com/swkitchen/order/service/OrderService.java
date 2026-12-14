@@ -8,6 +8,7 @@ import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.estimate.domain.Estimate;
 import com.swkitchen.estimate.domain.EstimateRequest;
@@ -24,9 +25,13 @@ import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.domain.SalesOrderRefund;
+import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
 import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
 import java.time.LocalDate;
@@ -55,6 +60,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class OrderService {
 
     private static final int PAYMENT_ID_BYTES = 24;
+    private static final String CUSTOMER_CANCEL_REASON = "고객 주문 취소";
 
     private final SalesOrderRepository orderRepository;
     private final SalesOrderItemRepository orderItemRepository;
@@ -67,6 +73,10 @@ public class OrderService {
     private final EstimateRepository estimateRepository;
     private final OrderProperties properties;
     private final ImageProperties imageProperties;
+    private final SalesOrderRefundRepository refundRepository;
+    private final SalesOrderStatusHistoryRepository historyRepository;
+    private final PaymentGateway paymentGateway;
+    private final OrderStock orderStock;
 
     // ponytail: 줄마다 신청·환불을 따로 읽는다 (한 쪽 20줄이면 40번). 느려지면 주문 id 들로 한 번에 읽는다
     @Transactional(readOnly = true)
@@ -80,6 +90,51 @@ public class OrderService {
     @Transactional(readOnly = true)
     public OrderDto.DetailResponse getMine(Long customerId, Long orderId) {
         return OrderDto.DetailResponse.of(findMine(customerId, orderId), LocalDate.now());
+    }
+
+    /**
+     * 고객 [주문 취소]. 주문을 잠그고 전액을 돌려준 뒤 주문 취소로 바꾼다.
+     * 입금 대기: 돈이 없어 가상계좌만 닫고 잡아 둔 수량을 되돌린다.
+     * 결제 완료: 판매로 넘긴 수량을 재고로 되돌리고, 카드는 포트원 결제 취소로 바로 환불 완료, 계좌 입금은 직원이 이체할 환불 대기.
+     * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
+     */
+    public OrderDto.DetailResponse cancelMine(Long customerId, Long orderId, OrderDto.CancelRequest request) {
+        SalesOrder order = orderRepository.findWithLockById(orderId)
+            .filter(found -> found.getCustomer() != null && found.getCustomer().getId().equals(customerId))
+            .filter(found -> !OrderStatus.HIDDEN.contains(found.getStatus()))
+            .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        if (!order.isCancelableByCustomer()) {
+            throw new AppException(ErrorCode.ORDER_NOT_CANCELABLE);
+        }
+        if (order.getVersion() != request.version()) {
+            throw new AppException(ErrorCode.ORDER_MODIFIED);
+        }
+        boolean transferRefund = order.getStatus() == OrderStatus.PAID && order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT;
+        if (transferRefund && request.refundAccount() == null) {
+            throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        OrderStatus before = order.getStatus();
+        if (before == OrderStatus.AWAITING_DEPOSIT) {
+            orderStock.release(order);
+        } else {
+            orderStock.restock(order);
+            order.increaseRefundedAmount(order.getTotalAmount());
+        }
+        order.cancel(null, null, now);
+        historyRepository.save(SalesOrderStatusHistory.of(order, null, now));
+        // DB 오류를 포트원을 부르기 전에 드러내고, 응답에 올라간 version 을 담는다
+        orderRepository.flush();
+
+        if (before == OrderStatus.AWAITING_DEPOSIT) {
+            paymentGateway.closeVirtualAccount(order.getPortonePaymentId());
+        } else if (transferRefund) {
+            refundRepository.save(SalesOrderRefund.transfer(order, null, order.getTotalAmount(), request.refundAccount().toRefundAccount()));
+        } else {
+            String cancellationId = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), CUSTOMER_CANCEL_REASON);
+            refundRepository.save(SalesOrderRefund.card(order, null, order.getTotalAmount(), cancellationId, now));
+        }
+        return OrderDto.DetailResponse.of(order, now.toLocalDate());
     }
 
     private SalesOrder findMine(Long customerId, Long orderId) {

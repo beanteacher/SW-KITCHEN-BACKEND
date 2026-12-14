@@ -113,6 +113,12 @@ public enum ErrorCode {
     ESTIMATE_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 견적입니다."),
     // 고객이 결제 창을 열었거나 입금을 기다리는 견적은 담당자가 견적서를 고칠 수 없다
     ESTIMATE_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "고객이 결제 중인 견적이라 고칠 수 없습니다."),
+    // 고객: 견적 주문이거나 배송 준비가 끝난 주문. 직원: 배송 완료·이미 취소
+    ORDER_NOT_CANCELABLE(HttpStatus.CONFLICT, "지금은 주문을 취소할 수 없습니다."),
+    // 계좌 입금으로 낸 돈은 직원이 고객 계좌로 이체해 돌려준다
+    REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "환불받을 계좌를 입력해 주세요."),
+    // 화면을 연 뒤 다른 직원·고객·정리 작업이 주문을 먼저 바꿨다
+    ORDER_MODIFIED(HttpStatus.CONFLICT, "주문 상태가 바뀌었습니다. 다시 불러와 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

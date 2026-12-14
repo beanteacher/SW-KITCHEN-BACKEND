@@ -11,6 +11,7 @@ import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.RefundAccount;
 import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderClaim;
@@ -47,6 +48,23 @@ public class OrderDto {
 
         public Recipient toRecipient() {
             return Recipient.of(recipientName, recipientPhone, Address.of(zipCode, address, addressDetail), blankToNull(deliveryRequest));
+        }
+    }
+
+    /** 고객 [주문 취소]. version 은 화면이 본 주문의 version. 계좌 입금으로 낸(결제 완료) 주문만 환불 계좌가 필요하다 */
+    public record CancelRequest(
+            @NotNull Integer version,
+            @Valid RefundAccountRequest refundAccount) {
+    }
+
+    /** 직원이 이체해 돌려줄 계좌. 계좌 번호는 숫자만 */
+    public record RefundAccountRequest(
+            @NotBlank(message = "은행을 골라 주세요.") @Size(max = 10, message = "은행을 다시 골라 주세요.") String bankCode,
+            @NotNull(message = "계좌 번호를 입력해 주세요.") @Pattern(regexp = "^\\d{1,20}$", message = "계좌 번호는 숫자만 20자까지 입력해 주세요.") String accountNo,
+            @NotBlank(message = "예금주를 입력해 주세요.") @Size(max = 20, message = "예금주는 20자 이하입니다.") String holder) {
+
+        public RefundAccount toRefundAccount() {
+            return RefundAccount.of(bankCode, accountNo, holder.strip());
         }
     }
 
