@@ -176,8 +176,8 @@ class OrderRecartControllerTest {
     }
 
     @Test
-    @DisplayName("견적 주문은 409 ORDER_NOT_RECARTABLE, 다른 고객의 주문은 404 ORDER_NOT_FOUND")
-    void notRecartable() throws Exception {
+    @DisplayName("견적 주문과 다른 고객의 주문은 404 ORDER_NOT_FOUND 이고 아무것도 담지 않는다")
+    void notFound() throws Exception {
         EstimateRequest request = estimateRequestRepository.save(EstimateRequest.create(kim, sheet()));
         SalesOrder estimateOrder = newOrder(kim, request);
         estimateOrder.pay("20261214-0099", LocalDateTime.now());
@@ -186,11 +186,12 @@ class OrderRecartControllerTest {
         em.flush();
 
         recart(kim, estimateOrder)
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("ORDER_NOT_RECARTABLE"));
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
         recart(lee, mine)
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+        assertThat(cartRepository.findByAccountId(kim.getId())).isEmpty();
         assertThat(cartRepository.findByAccountId(lee.getId())).isEmpty();
     }
 

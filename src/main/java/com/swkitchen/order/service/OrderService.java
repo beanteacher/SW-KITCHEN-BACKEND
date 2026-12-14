@@ -221,15 +221,15 @@ public class OrderService {
         }
     }
 
-    // 취소·신청처럼 주문을 바꾸는 요청은 잠근 뒤 판단한다
     /**
      * 장바구니 주문의 [장바구니 담기]. 상태와 상관없이 품목을 주문 때 수량으로 담는다 (가격은 지금 판매가).
-     * 판매가 끝난 품목은 건너뛰고, 살 수 있는 수량을 넘는 품목은 그만큼으로 줄인다
+     * 판매가 끝난 품목은 건너뛰고, 살 수 있는 수량을 넘는 품목은 그만큼으로 줄인다.
+     * 견적 주문에는 이 기능이 없어 없는 주문과 같이 답한다
      */
     public OrderDto.RecartResponse recartMine(Long customerId, Long orderId) {
         SalesOrder order = findMine(customerId, orderId);
         if (order.isEstimateOrder()) {
-            throw new AppException(ErrorCode.ORDER_NOT_RECARTABLE);
+            throw new AppException(ErrorCode.ORDER_NOT_FOUND);
         }
         List<OrderDto.RecartAdded> added = new ArrayList<>();
         List<OrderDto.RecartSkipped> skipped = new ArrayList<>();
@@ -250,6 +250,7 @@ public class OrderService {
         return new OrderDto.RecartResponse(added, skipped);
     }
 
+    // 취소·신청처럼 주문을 바꾸는 요청은 잠근 뒤 판단한다
     private SalesOrder findMineForUpdate(Long customerId, Long orderId) {
         return orderRepository.findWithLockById(orderId)
             .filter(order -> order.getCustomer() != null && order.getCustomer().getId().equals(customerId))
