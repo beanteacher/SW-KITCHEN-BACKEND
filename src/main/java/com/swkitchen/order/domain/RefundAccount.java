@@ -17,7 +17,7 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class RefundAccount {
 
-    @Column(name = "refund_bank_code", length = 10)
+    @Column(name = "refund_bank_code", length = 30)
     private String bankCode;
 
     @Convert(converter = EncryptedStringConverter.class)
