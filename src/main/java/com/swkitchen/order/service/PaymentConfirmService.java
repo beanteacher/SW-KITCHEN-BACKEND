@@ -11,6 +11,7 @@ import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +37,6 @@ public class PaymentConfirmService {
     private final OrderStock orderStock;
     private final CartService cartService;
     private final DeliveryAddressService addressService;
-    private final OrderDetailReader detailReader;
     private final OrderProperties properties;
 
     /** 화면의 결제 확인. 다른 고객의 주문이면 없는 주문과 같이 답한다 */
@@ -45,7 +45,7 @@ public class PaymentConfirmService {
             .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
 
         SalesOrder confirmed = confirm(order.getPortonePaymentId());
-        return detailReader.read(confirmed, LocalDateTime.now().toLocalDate());
+        return OrderDto.DetailResponse.of(confirmed, LocalDate.now());
     }
 
     /**

@@ -217,6 +217,7 @@ class PaymentConfirmControllerTest {
             .andExpect(jsonPath("$.data.orderNo").value(TODAY + "-0001"))
             .andExpect(jsonPath("$.data.virtualAccount.bankName").value("국민은행"))
             .andExpect(jsonPath("$.data.virtualAccount.dueAt").value(startsWith(LocalDate.now() + "T23:59:59")));
+        em.flush();
         assertThat(jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, usedIce.getId())).isEqualTo(1);
 
         given(paymentGateway.fetch(order.paymentId())).willReturn(paid(2_690_000));

@@ -66,7 +66,6 @@ public class OrderService {
     private final EstimateRequestRepository estimateRequestRepository;
     private final EstimateRepository estimateRepository;
     private final OrderProperties properties;
-    private final OrderDetailReader detailReader;
     private final ImageProperties imageProperties;
 
     // ponytail: 줄마다 신청·환불을 따로 읽는다 (한 쪽 20줄이면 40번). 느려지면 주문 id 들로 한 번에 읽는다
@@ -75,12 +74,12 @@ public class OrderService {
         LocalDate today = LocalDate.now();
         return PageResponse.from(orderRepository
             .findByCustomerIdAndStatusNotInOrderByCreatedAtDescIdDesc(customerId, OrderStatus.HIDDEN, pageable)
-            .map(order -> detailReader.summary(order, today, imageProperties::urlOf)));
+            .map(order -> OrderDto.SummaryResponse.of(order, today, imageProperties::urlOf)));
     }
 
     @Transactional(readOnly = true)
     public OrderDto.DetailResponse getMine(Long customerId, Long orderId) {
-        return detailReader.read(findMine(customerId, orderId), LocalDate.now());
+        return OrderDto.DetailResponse.of(findMine(customerId, orderId), LocalDate.now());
     }
 
     private SalesOrder findMine(Long customerId, Long orderId) {

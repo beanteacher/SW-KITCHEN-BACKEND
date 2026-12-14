@@ -1,7 +1,9 @@
 package com.swkitchen.order.dto;
 
 import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.ItemType;
+import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.order.domain.ClaimReason;
 import com.swkitchen.order.domain.ClaimStatus;
 import com.swkitchen.order.domain.ClaimType;
@@ -11,6 +13,9 @@ import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
 import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderClaim;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.domain.SalesOrderRefund;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -18,8 +23,10 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 public class OrderDto {
 
@@ -125,6 +132,46 @@ public class OrderDto {
             List<RefundResponse> refunds,
             boolean cancelable,
             boolean claimable) {
+
+        public static DetailResponse of(SalesOrder order, LocalDate today) {
+            Recipient recipient = order.getRecipient();
+            List<ItemResponse> items = order.getItems().stream()
+                .map(item -> ItemResponse.of(item, order.claimableQty(item, today)))
+                .toList();
+            List<ClaimResponse> claims = order.getClaims().stream().map(ClaimResponse::from).toList();
+            List<RefundResponse> refunds = order.getRefunds().stream().map(RefundResponse::from).toList();
+            return new DetailResponse(
+                order.getId(),
+                order.getOrderNo(),
+                order.getStatus(),
+                order.getVersion(),
+                order.getCreatedAt(),
+                order.getPaidAt(),
+                OrderType.of(order),
+                order.isEstimateOrder() ? order.getEstimateRequest().getId() : null,
+                EstimateName.from(order),
+                order.getPaymentMethod(),
+                order.getTotalAmount(),
+                order.getRefundedAmount(),
+                VirtualAccount.from(order),
+                recipient.getName(),
+                recipient.getPhone(),
+                recipient.getAddress().getZipCode(),
+                recipient.getAddress().getAddress(),
+                recipient.getAddress().getAddressDetail(),
+                recipient.getDeliveryRequest(),
+                order.getDeliveryMethod(),
+                order.getCourier(),
+                order.getTrackingNo(),
+                order.getDeliveredAt(),
+                order.getCanceledAt(),
+                order.getCancelReason(),
+                items,
+                claims,
+                refunds,
+                order.isCancelableByCustomer(),
+                order.isClaimable(today));
+        }
     }
 
     /** 주문 내역 한 줄. 버튼 줄은 화면이 cancelable·claimable 로 정한다 */
@@ -143,19 +190,66 @@ public class OrderDto {
             String trackingNo,
             boolean cancelable,
             boolean claimable) {
+
+        /** 대표 이미지는 첫 카탈로그 품목의 옵션 대표 이미지 (주문제작품만 있으면 없다). urlOf 는 이미지 키에 저장소 주소를 붙인다 */
+        public static SummaryResponse of(SalesOrder order, LocalDate today, UnaryOperator<String> urlOf) {
+            String imageUrl = order.getItems().stream()
+                .filter(item -> item.getProductOption() != null)
+                .findFirst()
+                .map(item -> urlOf.apply(item.getProductOption().getMainImageKey()))
+                .orElse(null);
+            return new SummaryResponse(
+                order.getId(),
+                order.getOrderNo(),
+                order.getCreatedAt(),
+                order.getItems().get(0).getItemName(),
+                imageUrl,
+                order.getItems().size(),
+                order.getTotalAmount(),
+                order.getStatus(),
+                OrderType.of(order),
+                EstimateName.from(order),
+                order.getCourier(),
+                order.getTrackingNo(),
+                order.isCancelableByCustomer(),
+                order.isClaimable(today));
+        }
     }
 
     public enum OrderType {
         CART,
-        ESTIMATE
+        ESTIMATE;
+
+        static OrderType of(SalesOrder order) {
+            return order.isEstimateOrder() ? ESTIMATE : CART;
+        }
     }
 
     /** 화면이 견적 화면과 같은 함수로 견적 이름(가게 이름, 없으면 "상호 미정")을 만드는 재료 */
     public record EstimateName(String storeName, String customerName, String regionSido, String regionSigungu, LocalDateTime createdAt) {
+
+        /** 견적 주문만. 견적 고객이 탈퇴했으면 견적에 고객이 없어 주문한 사람 이름을 쓴다 */
+        static EstimateName from(SalesOrder order) {
+            if (!order.isEstimateOrder()) {
+                return null;
+            }
+            EstimateRequest request = order.getEstimateRequest();
+            RequestSheet sheet = request.getSheet();
+            String customerName = request.getCustomer() == null ? order.getOrdererName() : request.getCustomer().getName();
+            return new EstimateName(sheet.getStoreName(), customerName, sheet.getRegionSido(), sheet.getRegionSigungu(), request.getCreatedAt());
+        }
     }
 
     /** 계좌 입금일 때만. 기한은 입금 대기일 때만 준다 */
     public record VirtualAccount(String bankName, String accountNo, String holder, LocalDateTime dueAt) {
+
+        static VirtualAccount from(SalesOrder order) {
+            if (order.getPaymentMethod() != PaymentMethod.VIRTUAL_ACCOUNT || order.getVbankAccountNo() == null) {
+                return null;
+            }
+            LocalDateTime dueAt = order.getStatus() == OrderStatus.AWAITING_DEPOSIT ? order.getPayDueAt() : null;
+            return new VirtualAccount(order.getVbankName(), order.getVbankAccountNo(), order.getVbankHolder(), dueAt);
+        }
     }
 
     public record ItemResponse(
@@ -169,6 +263,20 @@ public class OrderDto {
             long amount,
             int returnedQty,
             int claimableQty) {
+
+        static ItemResponse of(SalesOrderItem item, int claimableQty) {
+            return new ItemResponse(
+                item.getId(),
+                item.getLineNo(),
+                item.getItemType(),
+                item.getItemName(),
+                item.getSpec(),
+                item.getQuantity(),
+                item.getUnitPrice(),
+                item.amount(),
+                item.getReturnedQty(),
+                claimableQty);
+        }
     }
 
     public record ClaimResponse(
@@ -179,6 +287,20 @@ public class OrderDto {
             String rejectReason,
             LocalDateTime createdAt,
             List<ClaimItemResponse> items) {
+
+        static ClaimResponse from(SalesOrderClaim claim) {
+            List<ClaimItemResponse> items = claim.getItems().stream()
+                .map(item -> new ClaimItemResponse(item.getOrderItem().getId(), item.getQuantity()))
+                .toList();
+            return new ClaimResponse(
+                claim.getId(),
+                claim.getClaimType(),
+                claim.getReasonType(),
+                claim.getStatus(),
+                claim.getRejectReason(),
+                claim.getCreatedAt(),
+                items);
+        }
     }
 
     public record ClaimItemResponse(Long orderItemId, int quantity) {
@@ -186,6 +308,10 @@ public class OrderDto {
 
     /** 환불 예정(직원이 이체하기 전) / 환불 완료. 환불 계좌는 고객 응답에 주지 않는다 */
     public record RefundResponse(long amount, RefundStatus status, LocalDateTime createdAt, LocalDateTime completedAt) {
+
+        static RefundResponse from(SalesOrderRefund refund) {
+            return new RefundResponse(refund.getAmount(), refund.getStatus(), refund.getCreatedAt(), refund.getCompletedAt());
+        }
     }
 
     private static String blankToNull(String value) {

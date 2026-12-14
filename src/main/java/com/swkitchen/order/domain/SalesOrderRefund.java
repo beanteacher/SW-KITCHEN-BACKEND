@@ -85,6 +85,7 @@ public class SalesOrderRefund {
         refund.status = RefundStatus.DONE;
         refund.completedSource = RefundSource.PORTONE;
         refund.completedAt = at;
+        order.addRefund(refund);
         return refund;
     }
 
@@ -97,6 +98,7 @@ public class SalesOrderRefund {
         refund.method = RefundMethod.TRANSFER;
         refund.status = RefundStatus.PENDING;
         refund.refundAccount = account;
+        order.addRefund(refund);
         return refund;
     }
 

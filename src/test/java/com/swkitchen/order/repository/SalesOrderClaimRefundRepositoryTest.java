@@ -88,7 +88,7 @@ class SalesOrderClaimRefundRepositoryTest {
         claimItemRepository.saveAndFlush(SalesOrderClaimItem.create(claim, sinks, 1));
         em.clear();
 
-        SalesOrderClaim saved = claimRepository.findByOrderIdOrderByIdAsc(order.getId()).get(0);
+        SalesOrderClaim saved = orderRepository.findById(order.getId()).orElseThrow().getClaims().get(0);
         String stored = jdbc.queryForObject("SELECT refund_account_no_enc FROM sales_order_claim WHERE id = ?", String.class, claim.getId());
 
         assertThat(saved.getStatus()).isEqualTo(ClaimStatus.REQUESTED);
@@ -146,7 +146,7 @@ class SalesOrderClaimRefundRepositoryTest {
         refundRepository.saveAndFlush(SalesOrderRefund.card(order, null, 1_500_000, "cancel-1", NOW));
         em.clear();
 
-        SalesOrderRefund saved = refundRepository.findByOrderIdOrderByIdAsc(order.getId()).get(0);
+        SalesOrderRefund saved = orderRepository.findById(order.getId()).orElseThrow().getRefunds().get(0);
         assertThat(saved.getStatus()).isEqualTo(RefundStatus.DONE);
         assertThat(saved.getCompletedSource()).isEqualTo(RefundSource.PORTONE);
         assertThat(saved.getCompletedBy()).isNull();
@@ -209,7 +209,7 @@ class SalesOrderClaimRefundRepositoryTest {
         refundRepository.saveAndFlush(SalesOrderRefund.transfer(order, claim, 750_000, moved));
         em.clear();
 
-        SalesOrderRefund saved = refundRepository.findByOrderIdOrderByIdAsc(order.getId()).get(0);
+        SalesOrderRefund saved = orderRepository.findById(order.getId()).orElseThrow().getRefunds().get(0);
         assertThat(saved.getClaim().getId()).isEqualTo(claim.getId());
         assertThat(saved.getRefundAccount().getHolder()).isEqualTo("김주방");
     }

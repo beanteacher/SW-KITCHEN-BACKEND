@@ -91,6 +91,7 @@ public class SalesOrderClaim {
         claim.refundAccount = refundAccount;
         claim.noticeAgreedAt = noticeAgreedAt;
         claim.status = ClaimStatus.REQUESTED;
+        order.addClaim(claim);
         return claim;
     }
 

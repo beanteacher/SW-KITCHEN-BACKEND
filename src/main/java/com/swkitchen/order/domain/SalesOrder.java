@@ -2,6 +2,7 @@ package com.swkitchen.order.domain;
 
 import com.swkitchen.common.security.EncryptedStringConverter;
 import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.domain.ItemType;
 import com.swkitchen.member.domain.Account;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -18,10 +19,13 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Version;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -36,6 +40,10 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SalesOrder {
+
+    /** 배송 완료일로부터 이 날까지 반품·교환을 신청할 수 있다 */
+    public static final int CLAIM_DAYS = 7;
+    private static final Set<OrderStatus> CUSTOMER_CANCELABLE = EnumSet.of(OrderStatus.AWAITING_DEPOSIT, OrderStatus.PAID);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -144,6 +152,15 @@ public class SalesOrder {
     @OrderBy("lineNo")
     private List<SalesOrderItem> items = new ArrayList<>();
 
+    // 읽기용. 저장은 각 Repository 로 하고, 신청·환불을 만들 때 함께 맞춘다
+    @OneToMany(mappedBy = "order")
+    @OrderBy("id")
+    private List<SalesOrderClaim> claims = new ArrayList<>();
+
+    @OneToMany(mappedBy = "order")
+    @OrderBy("id")
+    private List<SalesOrderRefund> refunds = new ArrayList<>();
+
     /**
      * [결제하기]를 누르면 결제 창이 열린 상태로 만든다. 주문 번호는 결제가 끝나거나 가상계좌를 받을 때 매긴다.
      * 주문한 사람의 휴대폰 번호는 본인확인 정보에 있어 부르는 쪽이 넘긴다
@@ -176,6 +193,35 @@ public class SalesOrder {
 
     public boolean isEstimateOrder() {
         return estimateRequest != null;
+    }
+
+    /** 고객은 장바구니 주문을 배송 준비 전(입금 대기·결제 완료)까지만 취소한다. 견적 주문은 직원과 상의해 직원이 취소한다 */
+    public boolean isCancelableByCustomer() {
+        return !isEstimateOrder() && CUSTOMER_CANCELABLE.contains(status);
+    }
+
+    /** 반품·교환은 배송 완료일로부터 CLAIM_DAYS 일까지 신청한다 */
+    public boolean isClaimWindowOpen(LocalDate today) {
+        return status == OrderStatus.DELIVERED && !today.isAfter(deliveredAt.toLocalDate().plusDays(CLAIM_DAYS));
+    }
+
+    /** 한 품목이라도 더 신청할 수 있으면 [반품·교환 신청]을 보인다 */
+    public boolean isClaimable(LocalDate today) {
+        return items.stream().anyMatch(item -> claimableQty(item, today) > 0);
+    }
+
+    /** 신청할 수 있는 수량 = 수량 − 반품된 수량 − 처리 중인 신청 수량. 주문제작품은 반품·교환하지 않는다 */
+    public int claimableQty(SalesOrderItem item, LocalDate today) {
+        if (!isClaimWindowOpen(today) || item.getItemType() == ItemType.CUSTOM) {
+            return 0;
+        }
+        int requested = claims.stream()
+            .filter(claim -> claim.getStatus() == ClaimStatus.REQUESTED)
+            .flatMap(claim -> claim.getItems().stream())
+            .filter(claimItem -> claimItem.getOrderItem() == item)
+            .mapToInt(SalesOrderClaimItem::getQuantity)
+            .sum();
+        return Math.max(0, item.getQuantity() - item.getReturnedQty() - requested);
     }
 
     /** 가상계좌를 받았다. 고객에게 보이는 주문이 되어 번호를 매기고, 마감은 입금 기한으로 바꾼다 */
@@ -230,7 +276,7 @@ public class SalesOrder {
         this.payDueAt = null;
     }
 
-    public void addRefund(long amount) {
+    public void increaseRefundedAmount(long amount) {
         this.refundedAmount += amount;
     }
 
@@ -245,6 +291,22 @@ public class SalesOrder {
 
     void addItem(SalesOrderItem item) {
         items.add(item);
+    }
+
+    public List<SalesOrderClaim> getClaims() {
+        return Collections.unmodifiableList(claims);
+    }
+
+    void addClaim(SalesOrderClaim claim) {
+        claims.add(claim);
+    }
+
+    public List<SalesOrderRefund> getRefunds() {
+        return Collections.unmodifiableList(refunds);
+    }
+
+    void addRefund(SalesOrderRefund refund) {
+        refunds.add(refund);
     }
 
     /** 주문서의 "배송지 목록에 저장"과 "기본 배송지로" 체크 */
