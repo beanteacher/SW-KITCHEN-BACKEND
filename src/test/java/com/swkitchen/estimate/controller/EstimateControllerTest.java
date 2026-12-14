@@ -314,7 +314,7 @@ class EstimateControllerTest {
     }
 
     @Test
-    @DisplayName("다른 고객의 견적 취소는 404, 이미 취소했거나 주문 완료면 409 ESTIMATE_NOT_EDITABLE 이다")
+    @DisplayName("다른 고객의 견적 취소는 404, 이미 취소했거나 견적 완료·주문 완료면 409 ESTIMATE_NOT_EDITABLE 이다")
     void cancelNotAllowed() throws Exception {
         create(kim);
         Long id = jdbc.queryForObject("SELECT id FROM estimate_request", Long.class);
@@ -328,13 +328,15 @@ class EstimateControllerTest {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
 
-        // 주문 기능이 아직 없어 상태를 직접 바꾼다
+        // 견적서 작성·결제를 거치지 않고 상태만 직접 바꾼다
         Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
-        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_account_id = ? WHERE id = ?", staff.getId(), id);
-        em.clear();
-        cancel(id, kim)
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        for (String status : List.of("QUOTED", "ORDERED")) {
+            jdbc.update("UPDATE estimate_request SET status = ?, staff_account_id = ?, canceled_at = NULL WHERE id = ?", status, staff.getId(), id);
+            em.clear();
+            cancel(id, kim)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        }
     }
 
     @Test

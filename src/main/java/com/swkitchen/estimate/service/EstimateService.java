@@ -157,6 +157,9 @@ public class EstimateService {
     public EstimateDto.Response cancel(Long customerId, Long id) {
         EstimateRequest estimateRequest = requestRepository.findWithLockByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        if (!estimateRequest.isCancelableByCustomer()) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
         Estimate estimate = cancel(estimateRequest);
 
         return EstimateDto.Response.of(estimateRequest, estimate);

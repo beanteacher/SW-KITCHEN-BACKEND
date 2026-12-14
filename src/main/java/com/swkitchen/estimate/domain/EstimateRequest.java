@@ -103,6 +103,11 @@ public class EstimateRequest {
         this.customer = null;
     }
 
+    /** 고객은 견적서를 받기 전(견적 요청·담당자 배정)까지만 취소한다. 그 뒤에는 담당자에게 문의한다 */
+    public boolean isCancelableByCustomer() {
+        return status == EstimateStatus.REQUESTED || status == EstimateStatus.ASSIGNED;
+    }
+
     public void cancel(LocalDateTime canceledAt) {
         this.status = EstimateStatus.CANCELED;
         this.canceledAt = canceledAt;

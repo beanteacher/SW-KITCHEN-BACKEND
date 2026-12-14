@@ -256,18 +256,21 @@ class EstimateCompleteControllerTest {
     }
 
     @Test
-    @DisplayName("견적 요청·취소 상태에서는 409 ESTIMATE_NOT_EDITABLE 이다. 고객이 견적 완료 뒤 취소하면 잡아 둔 수량이 돌아온다")
+    @DisplayName("견적 요청·취소 상태에서는 409 ESTIMATE_NOT_EDITABLE 이다. 고객은 견적 완료 뒤 취소할 수 없고 잡아 둔 수량도 그대로다")
     void notEditableAndCancel() throws Exception {
         complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 2 } ]".formatted(workTable.getId()))
             .andExpect(status().isOk());
         assertThat(reservedQty(workTable)).isEqualTo(2);
 
         mvc.perform(post("/api/v1/estimate/{id}/cancel", request.getId()).cookie(accessToken(kim)))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.estimate.totalAmount").value(640_000));
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
         em.clear();
+        assertThat(reservedQty(workTable)).isEqualTo(2);
 
-        assertThat(reservedQty(workTable)).isZero();
+        mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk());
+        em.clear();
         complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
