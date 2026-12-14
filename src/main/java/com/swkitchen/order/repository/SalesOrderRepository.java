@@ -42,4 +42,7 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     // 결제 창이 열렸거나 입금을 기다리는 견적 주문이 있으면 견적서를 고치거나 다시 결제할 수 없다
     boolean existsByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
+
+    // 견적 상세의 [결제하기]/[주문 보기]. 입금 대기·결제 완료 주문은 견적마다 하나뿐이다
+    Optional<SalesOrder> findFirstByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
 }

@@ -389,9 +389,11 @@ public class EstimateDto {
             String staffName,
             String staffPhone,
             SheetResponse request,
-            EstimateResponse estimate) {
+            EstimateResponse estimate,
+            Long orderId) {
 
-        public static Response of(EstimateRequest request, Estimate estimate) {
+        /** orderId: 이 견적의 입금 대기·결제 완료 주문. 없으면 null 이고 견적 완료면 화면이 [결제하기]를 보인다 */
+        public static Response of(EstimateRequest request, Estimate estimate, Long orderId) {
             EstimateResponse estimateResponse = estimate == null ? null : EstimateResponse.from(estimate, request);
             String staffName = request.getStaff() == null ? null : request.getStaff().getName();
             // 견적서 아래 "담당자 이름 · 연락처". 연락처가 없으면 이름만 보인다
@@ -407,7 +409,8 @@ public class EstimateDto {
                 staffName,
                 staffPhone,
                 SheetResponse.from(request),
-                estimateResponse);
+                estimateResponse,
+                orderId);
         }
     }
 

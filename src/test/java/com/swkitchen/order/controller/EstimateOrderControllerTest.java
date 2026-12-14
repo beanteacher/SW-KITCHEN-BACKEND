@@ -1,7 +1,9 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -216,6 +218,26 @@ class EstimateOrderControllerTest {
                 .cookie(accessToken(staff)))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_PAYMENT_IN_PROGRESS"));
+    }
+
+    @Test
+    @DisplayName("견적 상세 orderId: 결제 창만 연 시도는 null, 입금 대기·결제 완료 주문이면 그 주문 id, 주문이 취소되면 다시 null")
+    void detailOrderId() throws Exception {
+        order(kim, body(QUOTED_AT)).andExpect(status().isCreated());
+        em.flush();
+        detail().andExpect(jsonPath("$.data.orderId").value(nullValue()));
+
+        Long orderId = jdbc.queryForObject("SELECT id FROM sales_order", Long.class);
+        jdbc.update("UPDATE sales_order SET status = 'AWAITING_DEPOSIT', order_no = '20261210-0001'");
+        detail().andExpect(jsonPath("$.data.orderId").value(orderId));
+
+        jdbc.update("UPDATE sales_order SET status = 'CANCELED'");
+        detail().andExpect(jsonPath("$.data.orderId").value(nullValue()));
+    }
+
+    private ResultActions detail() throws Exception {
+        em.clear();
+        return mvc.perform(get("/api/v1/estimate/" + request.getId()).cookie(accessToken(kim)));
     }
 
     private ResultActions order(Account account, String body) throws Exception {

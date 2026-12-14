@@ -26,6 +26,7 @@ import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
@@ -89,7 +90,7 @@ public class EstimateService {
         }
         requestRepository.flush();
 
-        return EstimateDto.Response.of(estimateRequest, null);
+        return EstimateDto.Response.of(estimateRequest, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -151,7 +152,7 @@ public class EstimateService {
         requestRepository.flush();
         deleteAfterCommit(List.copyOf(current.keySet()));
 
-        return EstimateDto.Response.of(estimateRequest, null);
+        return EstimateDto.Response.of(estimateRequest, null, null);
     }
 
     public EstimateDto.Response cancel(Long customerId, Long id) {
@@ -162,7 +163,7 @@ public class EstimateService {
         }
         Estimate estimate = cancel(estimateRequest);
 
-        return EstimateDto.Response.of(estimateRequest, estimate);
+        return EstimateDto.Response.of(estimateRequest, estimate, null);
     }
 
     // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다
@@ -328,8 +329,11 @@ public class EstimateService {
         EstimateRequest request = requestRepository.findByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
         Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
+        Long orderId = orderRepository.findFirstByEstimateRequestIdAndStatusIn(id, OrderStatus.PLACED)
+            .map(SalesOrder::getId)
+            .orElse(null);
 
-        return EstimateDto.Response.of(request, estimate);
+        return EstimateDto.Response.of(request, estimate, orderId);
     }
 
     // 키는 이 고객이 올린 파일이어야 한다. 크기는 화면이 보낸 값을 믿지 않고 저장소에서 읽는다
