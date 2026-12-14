@@ -3,7 +3,9 @@ package com.swkitchen.order.service;
 import com.swkitchen.cart.domain.Cart;
 import com.swkitchen.cart.domain.CartItem;
 import com.swkitchen.cart.repository.CartRepository;
+import com.swkitchen.common.config.ImageProperties;
 import com.swkitchen.common.dto.ErrorResponse;
+import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.common.security.CryptoUtil;
@@ -27,6 +29,7 @@ import com.swkitchen.order.repository.SalesOrderItemRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -37,12 +40,14 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 주문서의 [결제하기]. 주문을 결제 창이 열린 상태로 만들고, 재고품·중고품은 결제가 끝날 때까지 잡아 둔다.
- * 결제는 포트원 결제 창이 받고, 서버는 결제 확인 때 포트원에 직접 물어 판정한다
+ * 고객의 주문. 주문서의 [결제하기]는 주문을 결제 창이 열린 상태로 만들고, 재고품·중고품은 결제가 끝날 때까지 잡아 둔다.
+ * 결제는 포트원 결제 창이 받고, 서버는 결제 확인 때 포트원에 직접 물어 판정한다.
+ * 주문 내역·상세는 자기 주문만 보고, 다른 고객의 주문이나 보이지 않는 결제 시도는 없는 주문과 같이 답한다
  */
 @Service
 @Transactional
@@ -61,6 +66,28 @@ public class OrderService {
     private final EstimateRequestRepository estimateRequestRepository;
     private final EstimateRepository estimateRepository;
     private final OrderProperties properties;
+    private final OrderDetailReader detailReader;
+    private final ImageProperties imageProperties;
+
+    // ponytail: 줄마다 신청·환불을 따로 읽는다 (한 쪽 20줄이면 40번). 느려지면 주문 id 들로 한 번에 읽는다
+    @Transactional(readOnly = true)
+    public PageResponse<OrderDto.SummaryResponse> searchMine(Long customerId, Pageable pageable) {
+        LocalDate today = LocalDate.now();
+        return PageResponse.from(orderRepository
+            .findByCustomerIdAndStatusNotInOrderByCreatedAtDescIdDesc(customerId, OrderStatus.HIDDEN, pageable)
+            .map(order -> detailReader.summary(order, today, imageProperties::urlOf)));
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDto.DetailResponse getMine(Long customerId, Long orderId) {
+        return detailReader.read(findMine(customerId, orderId), LocalDate.now());
+    }
+
+    private SalesOrder findMine(Long customerId, Long orderId) {
+        return orderRepository.findByIdAndCustomerId(orderId, customerId)
+            .filter(order -> !OrderStatus.HIDDEN.contains(order.getStatus()))
+            .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+    }
 
     /**
      * 장바구니에서 고른 품목으로 주문을 만든다. 하나라도 실패하면 주문을 만들지 않는다.
