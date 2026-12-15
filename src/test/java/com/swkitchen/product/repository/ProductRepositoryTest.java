@@ -6,6 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.swkitchen.RepositoryTest;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.Role;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Material;
@@ -15,6 +25,7 @@ import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.domain.SalesType;
 import com.swkitchen.product.dto.ProductDto;
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,6 +50,17 @@ class ProductRepositoryTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    AccountRepository accountRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
+    SalesOrderItemRepository orderItemRepository;
+
+    int orderSeq;
 
     @Autowired
     EntityManager em;
@@ -200,7 +222,7 @@ class ProductRepositoryTest {
     }
 
     @Test
-    @DisplayName("고객 목록: 가격순은 옵션 중 가장 낮은 판매가로 줄 세우고, 같으면 신규 등록순이다. 인기순은 신규 등록순이다")
+    @DisplayName("고객 목록: 가격순은 옵션 중 가장 낮은 판매가로 줄 세우고, 같으면 신규 등록순이다. 판매가 없으면 인기순도 신규 등록순이다")
     void searchOrder() {
         Product cheap = productRepository.save(product(fridge, "RFUR-00001"));
         addOption(cheap, 900, 30_000, null);
@@ -216,6 +238,45 @@ class ProductRepositoryTest {
             .containsExactly(sameAsMiddle.getId(), middle.getId(), cheap.getId());
         assertThat(search(request(null, null, null, null, null)))
             .containsExactly(sameAsMiddle.getId(), middle.getId(), cheap.getId());
+    }
+
+    @Test
+    @DisplayName("인기순: 최근 30일 결제 완료 판매 수량(반품 뺌)이 많은 순, 취소·30일 전 주문은 세지 않고, 판매가 없으면 신규 등록순으로 뒤에 온다")
+    void searchPopular() {
+        Product best = saveWithOption(fridge, "RFUR-00001", "냉장고", SalesType.NEW, null);
+        Product second = saveWithOption(fridge, "RFUR-00002", "냉장고", SalesType.NEW, null);
+        Product returned = saveWithOption(fridge, "RFUR-00003", "냉장고", SalesType.NEW, null);
+        Product noSales = saveWithOption(fridge, "RFUR-00004", "냉장고", SalesType.NEW, null);
+        Product oldOrCanceled = saveWithOption(fridge, "RFUR-00005", "냉장고", SalesType.NEW, null);
+        Account customer = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
+        sell(customer, best, 5, 0, LocalDateTime.now().minusDays(1), false);
+        sell(customer, second, 3, 0, LocalDateTime.now().minusDays(29), false);
+        sell(customer, returned, 4, 2, LocalDateTime.now().minusDays(1), false);
+        sell(customer, oldOrCanceled, 9, 0, LocalDateTime.now().minusDays(31), false);
+        sell(customer, oldOrCanceled, 9, 0, LocalDateTime.now().minusDays(1), true);
+        em.flush();
+
+        assertThat(search(request(null, null, null, null, ProductDto.OrderBy.POPULAR)))
+            .containsExactly(best.getId(), second.getId(), returned.getId(), oldOrCanceled.getId(), noSales.getId());
+    }
+
+    private void sell(Account customer, Product product, int quantity, int returnedQty, LocalDateTime paidAt, boolean canceled) {
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            customer,
+            "01099998888",
+            null,
+            Recipient.of("홍길동", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            10_000L * quantity,
+            PaymentMethod.CARD,
+            "pay-" + paidAt + quantity + canceled,
+            paidAt.plusMinutes(10)));
+        SalesOrderItem item = orderItemRepository.save(SalesOrderItem.catalog(order, 1, product.getOptions().get(0), quantity));
+        item.addReturned(returnedQty);
+        order.pay("20261214-%04d".formatted(++orderSeq), paidAt);
+        if (canceled) {
+            order.cancel(null, null, paidAt);
+        }
     }
 
     @Test

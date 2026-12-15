@@ -25,6 +25,9 @@ public enum OrderStatus {
     /** 결제가 끝나지 않은 진행 중인 주문. 견적 주문이 이 상태면 견적서를 고칠 수 없다 */
     public static final Set<OrderStatus> AWAITING_PAYMENT = EnumSet.of(PAYMENT_PENDING, AWAITING_DEPOSIT);
 
+    /** 결제가 끝나 판매된 주문 (취소 전). 인기순 판매 수량에 센다 */
+    public static final Set<OrderStatus> SOLD = EnumSet.of(PAID, READY, SHIPPING, DELIVERED);
+
     /** 배송 완료 전 주문. 이런 주문이 있으면 탈퇴할 수 없다 */
     public static final Set<OrderStatus> BEFORE_DELIVERY = EnumSet.of(AWAITING_DEPOSIT, PAID, READY, SHIPPING);
 
