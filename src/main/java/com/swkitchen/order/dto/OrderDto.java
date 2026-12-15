@@ -18,6 +18,7 @@ import com.swkitchen.order.domain.RefundSource;
 import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderClaim;
+import com.swkitchen.order.domain.SalesOrderClaimItem;
 import com.swkitchen.order.domain.SalesOrderItem;
 import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
@@ -489,6 +490,137 @@ public class OrderDto {
 
     /** 그 사이 다른 직원이 먼저 끝낸 줄은 skipped 에 담고 건너뛴다 */
     public record RefundCompleteResponse(int completed, List<Long> skipped) {
+    }
+
+    /** 반품·교환 [거절] */
+    public record ClaimRejectRequest(
+            @NotBlank(message = "거절 사유를 입력해 주세요.") @Size(max = 100, message = "거절 사유는 100자 이하입니다.") String reason) {
+    }
+
+    /** 반품·교환 관리 한 줄 */
+    public record AdminClaimSummaryResponse(
+            Long id,
+            Long orderId,
+            String orderNo,
+            LocalDateTime createdAt,
+            String ordererName,
+            List<ClaimLine> items,
+            ClaimType claimType,
+            ClaimReason reasonType,
+            LocalDateTime processedAt) {
+
+        public static AdminClaimSummaryResponse from(SalesOrderClaim claim) {
+            SalesOrder order = claim.getOrder();
+            List<ClaimLine> items = claim.getItems().stream()
+                .map(item -> new ClaimLine(item.getOrderItem().getItemName(), item.getOrderItem().getSpec(), item.getQuantity()))
+                .toList();
+            return new AdminClaimSummaryResponse(
+                claim.getId(),
+                order.getId(),
+                order.getOrderNo(),
+                claim.getCreatedAt(),
+                order.getOrdererName(),
+                items,
+                claim.getClaimType(),
+                claim.getReasonType(),
+                claim.getProcessedAt());
+        }
+    }
+
+    public record ClaimLine(String itemName, String spec, int quantity) {
+    }
+
+    /**
+     * 반품·교환 신청 상세 (직원). 환불 계좌는 있는지만 주고 번호는 주지 않는다.
+     * 품목은 반품이면 환불 금액(단가 × 수량), 교환이면 재고품·중고품의 지금 보이는 수량을 준다
+     */
+    public record AdminClaimDetailResponse(
+            Long id,
+            ClaimStatus status,
+            ClaimType claimType,
+            ClaimReason reasonType,
+            String reasonDetail,
+            boolean hasRefundAccount,
+            LocalDateTime createdAt,
+            LocalDateTime processedAt,
+            String processedByName,
+            String rejectReason,
+            Long orderId,
+            String orderNo,
+            PaymentMethod paymentMethod,
+            String ordererName,
+            String ordererPhone,
+            DeliveryMethod deliveryMethod,
+            LocalDateTime deliveredAt,
+            String zipCode,
+            String address,
+            String addressDetail,
+            List<AdminClaimItemResponse> items,
+            long refundAmount) {
+
+        public static AdminClaimDetailResponse from(SalesOrderClaim claim) {
+            SalesOrder order = claim.getOrder();
+            Address address = order.getRecipient().getAddress();
+            boolean isReturn = claim.getClaimType() == ClaimType.RETURN;
+            List<AdminClaimItemResponse> items = claim.getItems().stream()
+                .map(item -> AdminClaimItemResponse.of(item, isReturn))
+                .toList();
+            long refundAmount = isReturn ? claim.getItems().stream().mapToLong(SalesOrderClaimItem::amount).sum() : 0;
+            boolean hasRefundAccount = claim.getRefundAccount() != null && claim.getRefundAccount().getBank() != null;
+            String processedByName = claim.getProcessedBy() == null ? null : claim.getProcessedBy().getName();
+            return new AdminClaimDetailResponse(
+                claim.getId(),
+                claim.getStatus(),
+                claim.getClaimType(),
+                claim.getReasonType(),
+                claim.getReasonDetail(),
+                hasRefundAccount,
+                claim.getCreatedAt(),
+                claim.getProcessedAt(),
+                processedByName,
+                claim.getRejectReason(),
+                order.getId(),
+                order.getOrderNo(),
+                order.getPaymentMethod(),
+                order.getOrdererName(),
+                order.getOrdererPhone(),
+                order.getDeliveryMethod(),
+                order.getDeliveredAt(),
+                address.getZipCode(),
+                address.getAddress(),
+                address.getAddressDetail(),
+                items,
+                refundAmount);
+        }
+    }
+
+    /** refundAmount 는 반품일 때만, visibleQty 는 교환이고 재고품·중고품일 때만 */
+    public record AdminClaimItemResponse(
+            Long orderItemId,
+            ItemType itemType,
+            String itemName,
+            String productCode,
+            String spec,
+            int quantity,
+            int unitPrice,
+            Long refundAmount,
+            Integer visibleQty) {
+
+        static AdminClaimItemResponse of(SalesOrderClaimItem item, boolean isReturn) {
+            SalesOrderItem orderItem = item.getOrderItem();
+            boolean stocked = orderItem.getItemType().isStocked();
+            Integer visibleQty = !isReturn && stocked ? orderItem.getProductOption().visibleQty() : null;
+            return new AdminClaimItemResponse(
+                orderItem.getId(),
+                orderItem.getItemType(),
+                orderItem.getItemName(),
+                orderItem.getProductCode(),
+                orderItem.getSpec(),
+                item.getQuantity(),
+                orderItem.getUnitPrice(),
+                isReturn ? item.amount() : null,
+                visibleQty);
+        }
     }
 
     /** 주문 상세 다음 상태 버튼. 화면은 규칙을 따로 계산하지 않고 이것으로 버튼을 정한다 */

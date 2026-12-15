@@ -156,7 +156,7 @@ public class OrderService {
         } else {
             String gatewayReason = staff == null ? CUSTOMER_CANCEL_REASON : reason;
             PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), gatewayReason);
-            refundRepository.save(cardRefund(order, cancellation, now));
+            refundRepository.save(cardRefund(order, null, order.getTotalAmount(), cancellation, now));
         }
     }
 
@@ -196,11 +196,11 @@ public class OrderService {
     }
 
     // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
-    private static SalesOrderRefund cardRefund(SalesOrder order, PaymentGateway.Cancellation cancellation, LocalDateTime now) {
+    static SalesOrderRefund cardRefund(SalesOrder order, SalesOrderClaim claim, long amount, PaymentGateway.Cancellation cancellation, LocalDateTime now) {
         if (cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED) {
-            return SalesOrderRefund.card(order, null, order.getTotalAmount(), cancellation.id(), now);
+            return SalesOrderRefund.card(order, claim, amount, cancellation.id(), now);
         }
-        return SalesOrderRefund.cardPending(order, null, order.getTotalAmount(), cancellation.id());
+        return SalesOrderRefund.cardPending(order, claim, amount, cancellation.id());
     }
 
     /**

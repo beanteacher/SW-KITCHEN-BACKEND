@@ -1,6 +1,8 @@
 package com.swkitchen.order.service;
 
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderClaim;
+import com.swkitchen.order.domain.SalesOrderClaimItem;
 import com.swkitchen.order.domain.SalesOrderItem;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
@@ -47,13 +49,36 @@ public class OrderStock {
         stocked(order).forEach(item -> options.get(item.getProductOption().getId()).restock(item.getQuantity()));
     }
 
+    /** 반품 승인: 돌아온 재고품·중고품을 재고로 되돌린다 */
+    public void restockReturned(SalesOrderClaim claim) {
+        Map<Long, ProductOption> options = lock(stocked(claim).map(SalesOrderClaimItem::getOrderItem));
+        stocked(claim).forEach(item -> options.get(item.getOrderItem().getProductOption().getId()).restock(item.getQuantity()));
+    }
+
+    /**
+     * 교환 승인: 보낼 재고품·중고품의 보이는 수량이 교환 수량 이상인지 옵션을 잠그고 본다.
+     * 돌아온 수량을 더하고 보낼 수량을 빼면 같은 옵션이라 재고는 그대로다
+     */
+    public boolean canExchange(SalesOrderClaim claim) {
+        Map<Long, ProductOption> options = lock(stocked(claim).map(SalesOrderClaimItem::getOrderItem));
+        return stocked(claim).allMatch(item -> options.get(item.getOrderItem().getProductOption().getId()).visibleQty() >= item.getQuantity());
+    }
+
     private Map<Long, ProductOption> lock(SalesOrder order) {
-        Set<Long> ids = stocked(order).map(item -> item.getProductOption().getId()).collect(Collectors.toCollection(TreeSet::new));
+        return lock(stocked(order));
+    }
+
+    private Map<Long, ProductOption> lock(Stream<SalesOrderItem> items) {
+        Set<Long> ids = items.map(item -> item.getProductOption().getId()).collect(Collectors.toCollection(TreeSet::new));
         if (ids.isEmpty()) {
             return Map.of();
         }
         return optionRepository.findWithLockByIdInOrderById(ids).stream()
             .collect(Collectors.toMap(ProductOption::getId, Function.identity()));
+    }
+
+    private static Stream<SalesOrderClaimItem> stocked(SalesOrderClaim claim) {
+        return claim.getItems().stream().filter(item -> item.getOrderItem().getItemType().isStocked());
     }
 
     private static Stream<SalesOrderItem> stocked(SalesOrder order) {

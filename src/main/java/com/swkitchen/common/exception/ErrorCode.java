@@ -125,6 +125,11 @@ public enum ErrorCode {
     CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "배송 완료일부터 7일이 지나 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
     // 배송 완료 전 주문(입금 대기~배송 중)이나 처리 중인 반품·교환 신청이 있다
     WITHDRAW_ORDER_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 주문이 있어 탈퇴할 수 없습니다. 주문이 배송 완료되고 반품·교환 처리가 끝난 뒤 다시 시도해 주세요."),
+    CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "반품·교환 신청을 찾을 수 없습니다."),
+    // 다른 직원이 먼저 승인·거절했다. 화면은 목록을 새로 불러온다
+    CLAIM_ALREADY_PROCESSED(HttpStatus.CONFLICT, "다른 사람이 먼저 처리한 신청입니다."),
+    // 교환할 재고품·중고품의 보이는 수량이 신청 수량보다 적다
+    CLAIM_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자라 교환을 승인할 수 없습니다. 거절하고 고객에게 반품을 안내해 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");
