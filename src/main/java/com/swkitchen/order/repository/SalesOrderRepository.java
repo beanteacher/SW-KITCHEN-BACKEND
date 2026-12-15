@@ -44,5 +44,12 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
     boolean existsByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
 
     // 견적 상세의 [결제하기]/[주문 보기]. 입금 대기·결제 완료 주문은 견적마다 하나뿐이다
+    // 탈퇴: 그 고객의 주문을 모두 잠그고 확인한다
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<SalesOrder> findWithLockByCustomerIdOrderById(Long customerId);
+
+    // 탈퇴한 고객의 주문 중 보관 기간이 지난 것 (정리 작업)
+    List<SalesOrder> findByCustomerIsNullAndCreatedAtBefore(LocalDateTime before);
+
     Optional<SalesOrder> findFirstByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
 }

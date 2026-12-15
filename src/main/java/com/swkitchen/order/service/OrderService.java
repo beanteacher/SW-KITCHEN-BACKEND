@@ -164,6 +164,24 @@ public class OrderService {
         awaiting.forEach(order -> paymentGateway.closeVirtualAccount(order.getPortonePaymentId()));
     }
 
+    /**
+     * 탈퇴 전 정리. 배송 완료 전 주문이나 처리 중인 반품·교환 신청이 있으면 막는다.
+     * 결제 창이 열린 시도는 시간 지남으로 끝내 뒤늦게 결제되면 결제 확인이 취소하게 하고, 모든 주문에서 고객 번호를 끊는다
+     */
+    public void detachForWithdrawal(Long customerId) {
+        List<SalesOrder> orders = orderRepository.findWithLockByCustomerIdOrderById(customerId);
+        if (orders.stream().anyMatch(SalesOrder::blocksWithdrawal)) {
+            throw new AppException(ErrorCode.WITHDRAW_ORDER_IN_PROGRESS);
+        }
+        for (SalesOrder order : orders) {
+            if (order.getStatus() == OrderStatus.PAYMENT_PENDING) {
+                order.expire();
+                orderStock.release(order);
+            }
+            order.detachCustomer();
+        }
+    }
+
     // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
     private static SalesOrderRefund cardRefund(SalesOrder order, PaymentGateway.Cancellation cancellation, LocalDateTime now) {
         if (cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED) {

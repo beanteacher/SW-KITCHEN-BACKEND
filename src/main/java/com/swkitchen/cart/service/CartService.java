@@ -121,6 +121,14 @@ public class CartService {
         return result(cart, owner);
     }
 
+    /** 탈퇴하면 회원 장바구니를 지운다 */
+    public void deleteForWithdrawal(Long customerId) {
+        cartRepository.findByAccountId(customerId).ifPresent(cart -> {
+            cartItemRepository.deleteAll(cart.getItems());
+            cartRepository.delete(cart);
+        });
+    }
+
     /** 장바구니 주문의 결제가 끝나면 주문한 옵션 줄을 그 고객의 장바구니에서 뺀다 */
     public void removeOrdered(Long customerId, Collection<Long> productOptionIds) {
         cartRepository.findByAccountId(customerId).ifPresent(cart -> {

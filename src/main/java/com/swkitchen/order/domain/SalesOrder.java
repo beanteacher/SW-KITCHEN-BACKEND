@@ -276,6 +276,11 @@ public class SalesOrder {
         this.payDueAt = null;
     }
 
+    /** 배송 완료 전이거나 처리 중인 반품·교환 신청이 있으면 고객이 탈퇴할 수 없다 */
+    public boolean blocksWithdrawal() {
+        return OrderStatus.BEFORE_DELIVERY.contains(status) || claims.stream().anyMatch(claim -> claim.getStatus() == ClaimStatus.REQUESTED);
+    }
+
     public void increaseRefundedAmount(long amount) {
         this.refundedAmount += amount;
     }

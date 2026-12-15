@@ -38,6 +38,7 @@ import java.net.URI;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -304,7 +305,23 @@ public class EstimateService {
         Map<Long, Integer> reserved = new HashMap<>();
         estimates.forEach(estimate -> reservedByOption(estimate.getItems()).forEach((optionId, qty) -> reserved.merge(optionId, qty, Integer::sum)));
         changeReserved(reserved, Map.of());
+        delete(requests, estimates);
+        requestRepository.findByCustomerIdAndStatus(customerId, EstimateStatus.ORDERED).forEach(EstimateRequest::detachCustomer);
+    }
 
+    /** 보관 기간이 지나 지운 주문의 견적. 탈퇴한 고객의 주문 완료 견적이라 잡아 둔 수량은 이미 판매로 넘겼다 */
+    public void deleteDetachedOrdered(Collection<Long> requestIds) {
+        List<EstimateRequest> requests = requestRepository.findAllById(requestIds).stream()
+            .filter(request -> request.getCustomer() == null && request.getStatus() == EstimateStatus.ORDERED)
+            .toList();
+        List<Estimate> estimates = requests.stream()
+            .map(request -> estimateRepository.findByEstimateRequestId(request.getId()).orElse(null))
+            .filter(Objects::nonNull)
+            .toList();
+        delete(requests, estimates);
+    }
+
+    private void delete(List<EstimateRequest> requests, List<Estimate> estimates) {
         List<String> fileKeys = new ArrayList<>();
         for (Estimate estimate : estimates) {
             itemRepository.deleteAll(estimate.getItems());
