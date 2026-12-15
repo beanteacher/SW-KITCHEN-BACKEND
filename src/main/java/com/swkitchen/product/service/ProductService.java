@@ -231,13 +231,17 @@ public class ProductService {
         return kept;
     }
 
-    /** 요청에 없는 기존 옵션 = 지울 옵션. 잡아 둔 수량이 있거나 주문·견적에 쓰였으면 지울 수 없다 */
+    /** 요청에 없는 기존 옵션 = 지울 옵션. 잡아 둔 수량이 있거나 주문·견적에 쓰였으면 지울 수 없다. 막힌 옵션은 상품 코드를 담는다 */
     private List<ProductOption> checkRemovableOptions(List<ProductOption> existing, Set<Long> keptIds) {
         List<ProductOption> removed = existing.stream()
             .filter(option -> !keptIds.contains(option.getId()))
             .toList();
-        if (removed.stream().anyMatch(option -> option.getReservedQty() > 0) || isUsed(removed)) {
-            throw new AppException(ErrorCode.OPTION_IN_USE);
+        List<ErrorResponse.FieldError> blocked = removed.stream()
+            .filter(option -> option.getReservedQty() > 0 || isUsed(List.of(option)))
+            .map(option -> new ErrorResponse.FieldError("options", option.getProductCode()))
+            .toList();
+        if (!blocked.isEmpty()) {
+            throw new AppException(ErrorCode.OPTION_IN_USE, blocked);
         }
         return removed;
     }

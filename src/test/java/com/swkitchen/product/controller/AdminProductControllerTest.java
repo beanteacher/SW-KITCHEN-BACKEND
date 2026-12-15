@@ -395,7 +395,8 @@ class AdminProductControllerTest {
                              "discountType": "NONE", "stockQty": 1, "mainImageKey": "%s" } ] }
             """.formatted(fridge.getId(), KEY1))
             .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("OPTION_IN_USE"));
+            .andExpect(jsonPath("$.code").value("OPTION_IN_USE"))
+            .andExpect(jsonPath("$.errors[0].message").value(option.getProductCode()));
     }
 
     private int createSimple(String name, int widthMm) throws Exception {
