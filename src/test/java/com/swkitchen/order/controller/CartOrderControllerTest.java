@@ -1,6 +1,7 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -124,7 +125,7 @@ class CartOrderControllerTest {
     void createCardOrder() throws Exception {
         order(kim, body("[%d, %d]".formatted(fridge.getId(), usedIce.getId()), 4_490_000, "CARD", null))
             .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.data.paymentId").value(startsWith("ord_")))
+            .andExpect(jsonPath("$.data.paymentId").value(matchesPattern("^ord[0-9a-f]{32}$")))
             .andExpect(jsonPath("$.data.orderName").value("업소용 냉장고 45박스 외 1건"))
             .andExpect(jsonPath("$.data.totalAmount").value(4_490_000))
             .andExpect(jsonPath("$.data.paymentMethod").value("CARD"))

@@ -68,7 +68,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class OrderService {
 
-    private static final int PAYMENT_ID_BYTES = 24;
+    /** 결제 번호: "ord" + 32글자. KCP 는 영문·숫자만, 40자까지 받는다 */
+    private static final int PAYMENT_ID_BYTES = 16;
     private static final String CUSTOMER_CANCEL_REASON = "고객 주문 취소";
     private static final String ESTIMATE_CANCEL_REASON = "견적 취소";
 
@@ -349,7 +350,7 @@ public class OrderService {
             request.saveAddress() == null ? null : request.saveAddress().toSaveAddress(),
             total,
             request.paymentMethod(),
-            "ord_" + CryptoUtil.randomToken(PAYMENT_ID_BYTES),
+            "ord" + CryptoUtil.randomHex(PAYMENT_ID_BYTES),
             properties.cardDueAt(now)));
         for (int i = 0; i < lines.size(); i++) {
             CartItem item = lines.get(i).item();
@@ -392,7 +393,7 @@ public class OrderService {
             request.saveAddress() == null ? null : request.saveAddress().toSaveAddress(),
             estimate.getTotalAmount(),
             request.paymentMethod(),
-            "ord_" + CryptoUtil.randomToken(PAYMENT_ID_BYTES),
+            "ord" + CryptoUtil.randomHex(PAYMENT_ID_BYTES),
             properties.cardDueAt(now)));
         estimate.getItems().forEach(line -> orderItemRepository.save(SalesOrderItem.fromEstimate(order, line)));
         return paymentWindow(order, customer, ordererPhone, now);
