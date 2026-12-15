@@ -1,6 +1,7 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -226,7 +227,10 @@ class PaymentConfirmControllerTest {
         confirm(order.id())
             .andExpect(jsonPath("$.data.status").value("PAID"))
             .andExpect(jsonPath("$.data.orderNo").value(TODAY + "-0001"))
-            .andExpect(jsonPath("$.data.virtualAccount.dueAt").doesNotExist());
+            .andExpect(jsonPath("$.data.virtualAccount.dueAt").doesNotExist())
+            // 진행 단계 막대: 입금 대기 → 결제 완료가 일시와 함께 순서대로
+            .andExpect(jsonPath("$.data.steps[*].status").value(contains("AWAITING_DEPOSIT", "PAID")))
+            .andExpect(jsonPath("$.data.steps[0].createdAt").exists());
     }
 
     @Test

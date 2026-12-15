@@ -170,6 +170,7 @@ public class OrderDto {
             List<ItemResponse> items,
             List<ClaimResponse> claims,
             List<RefundResponse> refunds,
+            List<StepResponse> steps,
             boolean cancelable,
             boolean claimable) {
 
@@ -180,6 +181,7 @@ public class OrderDto {
                 .toList();
             List<ClaimResponse> claims = order.getClaims().stream().map(ClaimResponse::from).toList();
             List<RefundResponse> refunds = order.getRefunds().stream().map(RefundResponse::from).toList();
+            List<StepResponse> steps = order.getHistories().stream().map(StepResponse::from).toList();
             return new DetailResponse(
                 order.getId(),
                 order.getOrderNo(),
@@ -209,6 +211,7 @@ public class OrderDto {
                 items,
                 claims,
                 refunds,
+                steps,
                 order.isCancelableByCustomer(),
                 order.isClaimable(today));
         }
@@ -790,6 +793,14 @@ public class OrderDto {
                 completedByName,
                 refund.getCreatedAt(),
                 refund.getCompletedAt());
+        }
+    }
+
+    /** 고객 진행 단계 막대의 한 단계: 그 상태가 된 일시. 바꾼 직원은 고객에게 보이지 않는다 */
+    public record StepResponse(OrderStatus status, LocalDateTime createdAt) {
+
+        static StepResponse from(SalesOrderStatusHistory history) {
+            return new StepResponse(history.getStatus(), history.getCreatedAt());
         }
     }
 
