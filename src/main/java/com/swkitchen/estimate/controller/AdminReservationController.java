@@ -3,7 +3,6 @@ package com.swkitchen.estimate.controller;
 import com.swkitchen.common.dto.ApiResponse;
 import com.swkitchen.estimate.dto.EstimateDto;
 import com.swkitchen.estimate.service.EstimateService;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,10 +20,10 @@ public class AdminReservationController {
     private final EstimateService estimateService;
 
     @GetMapping("/{optionId}/reservation")
-    public ResponseEntity<ApiResponse<List<EstimateDto.ReservationResponse>>> findReservations(
+    public ResponseEntity<ApiResponse<EstimateDto.ReservationsResponse>> findReservations(
             @AuthenticationPrincipal Long accountId,
             @PathVariable Long optionId) {
-        List<EstimateDto.ReservationResponse> reservations = estimateService.findReservations(accountId, optionId);
+        EstimateDto.ReservationsResponse reservations = estimateService.findReservations(accountId, optionId);
 
         return ResponseEntity.ok(ApiResponse.success(reservations));
     }

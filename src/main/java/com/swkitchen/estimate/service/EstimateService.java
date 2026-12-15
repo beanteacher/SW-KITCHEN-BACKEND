@@ -27,6 +27,7 @@ import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.order.service.OrderService;
 import com.swkitchen.product.domain.ProductOption;
@@ -68,6 +69,7 @@ public class EstimateService {
     private final EstimateItemRepository itemRepository;
     private final ProductOptionRepository optionRepository;
     private final SalesOrderRepository orderRepository;
+    private final SalesOrderItemRepository orderItemRepository;
     private final OrderService orderService;
     private final EstimateFileStorage fileStorage;
     private final FileDeleteFailureLogger fileDeleteFailureLogger;
@@ -274,15 +276,16 @@ public class EstimateService {
 
     // 내가 맡았거나 관리자면 견적서를 고치러 갈 수 있다
     @Transactional(readOnly = true)
-    public List<EstimateDto.ReservationResponse> findReservations(Long staffId, Long optionId) {
+    public EstimateDto.ReservationsResponse findReservations(Long staffId, Long optionId) {
         boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
-
-        return requestRepository.findReservations(optionId).stream()
+        List<EstimateDto.ReservationResponse> estimates = requestRepository.findReservations(optionId).stream()
             .map(row -> {
                 boolean mine = row.staffId().equals(staffId);
                 return EstimateDto.ReservationResponse.of(row, admin || mine, mine);
             })
             .toList();
+
+        return new EstimateDto.ReservationsResponse(estimates, orderItemRepository.sumPendingCartQty(optionId));
     }
 
     @Transactional(readOnly = true)

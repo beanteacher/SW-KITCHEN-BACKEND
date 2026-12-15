@@ -343,6 +343,10 @@ public class EstimateDto {
     public record StaffChangeRequest(@NotNull(message = "담당자를 골라 주세요.") Long staffId) {
     }
 
+    /** 재고를 못 줄일 때 그 옵션을 잡아 둔 견적과, 결제 대기 중인 장바구니 주문이 잡아 둔 수량 합 */
+    public record ReservationsResponse(List<ReservationResponse> estimates, int pendingOrderQty) {
+    }
+
     // 재고를 못 줄일 때 그 옵션을 잡아 둔 견적. 남이 맡은 견적은 고객을 알 수 있는 값(가게 이름·지역·요청일)을 뺀다
     public record ReservationResponse(
             Long estimateRequestId,

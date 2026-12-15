@@ -27,6 +27,13 @@ import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Price;
@@ -84,6 +91,12 @@ class EstimateCompleteControllerTest {
 
     @Autowired
     EstimateRequestFileRepository fileRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
+    SalesOrderItemRepository orderItemRepository;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -300,7 +313,7 @@ class EstimateCompleteControllerTest {
     }
 
     @Test
-    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다")
+    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다. 결제 대기 장바구니 주문의 수량 합도 준다")
     void reservations() throws Exception {
         complete(x, null, """
             [ { "productOptionId": %d, "quantity": 1 }, { "productOptionId": %d, "quantity": 1 } ]
@@ -315,25 +328,28 @@ class EstimateCompleteControllerTest {
                 .cookie(accessToken(y)))
             .andExpect(status().isOk());
         Account admin = accountRepository.save(Account.create("admin01", "hash", "관리자", Role.ADMIN));
+        cartOrder(OrderStatus.PAYMENT_PENDING, 2);
+        cartOrder(OrderStatus.EXPIRED, 5);   // 끝난 시도는 세지 않는다
         em.flush();
         em.clear();
 
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(x)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.length()").value(2))
-            .andExpect(jsonPath("$.data[0].estimateRequestId").value(request.getId()))
-            .andExpect(jsonPath("$.data[0].quantity").value(2))
-            .andExpect(jsonPath("$.data[0].editable").value(true))
-            .andExpect(jsonPath("$.data[0].mine").value(true))
-            .andExpect(jsonPath("$.data[0].storeName").value("한끼식당 광주점"))
-            .andExpect(jsonPath("$.data[1].staffName").value("최담당"))
-            .andExpect(jsonPath("$.data[1].editable").value(false))
-            .andExpect(jsonPath("$.data[1].mine").value(false))
-            .andExpect(jsonPath("$.data[1].storeName").doesNotExist())
-            .andExpect(jsonPath("$.data[1].createdAt").doesNotExist());
+            .andExpect(jsonPath("$.data.estimates.length()").value(2))
+            .andExpect(jsonPath("$.data.estimates[0].estimateRequestId").value(request.getId()))
+            .andExpect(jsonPath("$.data.estimates[0].quantity").value(2))
+            .andExpect(jsonPath("$.data.estimates[0].editable").value(true))
+            .andExpect(jsonPath("$.data.estimates[0].mine").value(true))
+            .andExpect(jsonPath("$.data.estimates[0].storeName").value("한끼식당 광주점"))
+            .andExpect(jsonPath("$.data.estimates[1].staffName").value("최담당"))
+            .andExpect(jsonPath("$.data.estimates[1].editable").value(false))
+            .andExpect(jsonPath("$.data.estimates[1].mine").value(false))
+            .andExpect(jsonPath("$.data.estimates[1].storeName").doesNotExist())
+            .andExpect(jsonPath("$.data.estimates[1].createdAt").doesNotExist())
+            .andExpect(jsonPath("$.data.pendingOrderQty").value(2));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(admin)))
-            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)))
-            .andExpect(jsonPath("$.data[*].mine").value(contains(false, false)));
+            .andExpect(jsonPath("$.data.estimates[*].editable").value(contains(true, true)))
+            .andExpect(jsonPath("$.data.estimates[*].mine").value(contains(false, false)));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
             .andExpect(status().isForbidden());
     }
@@ -364,6 +380,24 @@ class EstimateCompleteControllerTest {
     }
 
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
+    /** 장바구니 주문 시도. 결제 대기 수량 합에 들어가는지만 보므로 상태만 맞춘다 */
+    private void cartOrder(OrderStatus status, int quantity) {
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            accountRepository.getReferenceById(kim.getId()),
+            "01099998888",
+            null,
+            Recipient.of("홍길동", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            320_000L * quantity,
+            PaymentMethod.CARD,
+            "pay-" + status,
+            LocalDateTime.now().plusMinutes(10)));
+        orderItemRepository.save(SalesOrderItem.catalog(order, 1, workTable, quantity));
+        if (status == OrderStatus.EXPIRED) {
+            order.expire();
+        }
+    }
+
     private ResultActions complete(Account account, String basedOn, String items) throws Exception {
         em.flush();
         em.clear();
