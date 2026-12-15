@@ -18,7 +18,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @RequiredArgsConstructor
 public class PrivacyAuditFilter extends OncePerRequestFilter {
 
-    private static final List<String> AUDITED_PATHS = List.of("/api/v1/admin/member", "/api/v1/admin/estimate");
+    private static final List<String> AUDITED_PATHS = List.of(
+        "/api/v1/admin/member",
+        "/api/v1/admin/estimate",
+        "/api/v1/admin/order",
+        "/api/v1/admin/order-claim");
 
     private final PrivacyAuditLogger auditLogger;
 
@@ -27,6 +31,10 @@ public class PrivacyAuditFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         // 견적 첨부 미리보기는 상세를 열 때 이미 기록했다
         if (uri.startsWith("/api/v1/admin/estimate/") && uri.endsWith("/preview")) {
+            return true;
+        }
+        // 주문 메뉴·탭의 개수는 개인정보가 없다
+        if (uri.startsWith("/api/v1/admin/order") && uri.endsWith("-count")) {
             return true;
         }
         return AUDITED_PATHS.stream().noneMatch(path -> uri.equals(path) || uri.startsWith(path + "/"));

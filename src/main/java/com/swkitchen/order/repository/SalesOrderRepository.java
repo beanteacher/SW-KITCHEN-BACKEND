@@ -12,7 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
-public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
+public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long>, SalesOrderRepositoryCustom {
 
     Optional<SalesOrder> findByPortonePaymentId(String portonePaymentId);
 
@@ -50,6 +50,9 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     // 탈퇴한 고객의 주문 중 보관 기간이 지난 것 (정리 작업)
     List<SalesOrder> findByCustomerIsNullAndCreatedAtBefore(LocalDateTime before);
+
+    // 메뉴의 결제 완료(배송 준비할) 주문 수
+    long countByStatus(OrderStatus status);
 
     Optional<SalesOrder> findFirstByEstimateRequestIdAndStatusIn(Long estimateRequestId, Collection<OrderStatus> statuses);
 }

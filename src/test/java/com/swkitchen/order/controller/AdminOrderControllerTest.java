@@ -1,0 +1,224 @@
+package com.swkitchen.order.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.swkitchen.TestcontainersConfig;
+import com.swkitchen.category.domain.Category;
+import com.swkitchen.category.repository.CategoryRepository;
+import com.swkitchen.common.audit.PrivacyAuditLog;
+import com.swkitchen.common.audit.PrivacyAuditLogRepository;
+import com.swkitchen.common.security.JwtProvider;
+import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.Role;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.Bank;
+import com.swkitchen.order.domain.DeliveryMethod;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.RefundAccount;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.domain.SalesOrderRefund;
+import com.swkitchen.order.domain.SalesOrderStatusHistory;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRefundRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
+import com.swkitchen.product.domain.Dimensions;
+import com.swkitchen.product.domain.DiscountType;
+import com.swkitchen.product.domain.Price;
+import com.swkitchen.product.domain.Product;
+import com.swkitchen.product.domain.ProductOption;
+import com.swkitchen.product.domain.SalesType;
+import com.swkitchen.product.repository.ProductOptionRepository;
+import com.swkitchen.product.repository.ProductRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.servlet.http.Cookie;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfig.class)
+@Transactional
+class AdminOrderControllerTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    AccountRepository accountRepository;
+
+    @Autowired
+    CategoryRepository categoryRepository;
+
+    @Autowired
+    ProductRepository productRepository;
+
+    @Autowired
+    ProductOptionRepository optionRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
+    SalesOrderItemRepository itemRepository;
+
+    @Autowired
+    SalesOrderRefundRepository refundRepository;
+
+    @Autowired
+    SalesOrderStatusHistoryRepository historyRepository;
+
+    @Autowired
+    PrivacyAuditLogRepository auditLogRepository;
+
+    @Autowired
+    JwtProvider jwtProvider;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager em;
+
+    Account kim;
+    Account staff;
+    ProductOption fridge;
+    int seq;
+
+    @BeforeEach
+    void setUp() {
+        kim = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
+        staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
+        Category top = categoryRepository.save(Category.create(null, "냉장·냉동", "RF", 1));
+        Category mid = categoryRepository.save(Category.create(top, "냉장고", "UR", 1));
+        Product product = productRepository.save(Product.create(mid, "업소용 냉장고 45박스", SalesType.NEW, "대성", "국산", "냉장고", "RFUR-00001"));
+        fridge = optionRepository.save(ProductOption.create(
+            product,
+            null,
+            new Dimensions(1260, 800, 1900),
+            Price.of(1_800_000, DiscountType.NONE, null),
+            null,
+            "products/fridge.jpg"));
+    }
+
+    @Test
+    @DisplayName("목록: 탭의 상태만 최신 주문순, 주문 번호는 같을 때·주문한 사람·받는 사람 이름은 일부만 맞아도, 기간은 주문일로 찾는다")
+    void search() throws Exception {
+        SalesOrder older = paidOrder("김주방", "홍길동", LocalDateTime.of(2026, 12, 1, 10, 0));
+        SalesOrder newer = paidOrder("이식당", "박받음", LocalDateTime.of(2026, 12, 10, 10, 0));
+        SalesOrder ready = paidOrder("최가게", "최가게", LocalDateTime.of(2026, 12, 11, 10, 0));
+        ready.ready(DeliveryMethod.DIRECT);
+        em.flush();
+
+        search("status=PAID")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue(), older.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[0].ordererName").value("이식당"))
+            .andExpect(jsonPath("$.data.content[0].representativeItemName").value("업소용 냉장고 45박스"))
+            .andExpect(jsonPath("$.data.content[0].orderType").value("CART"));
+        search("status=PAID&keyword=" + older.getOrderNo())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
+        mvc.perform(get("/api/v1/admin/order?status=PAID&keyword={keyword}", "받").cookie(accessToken(staff)))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue())));
+        search("status=PAID&from=2026-12-01&to=2026-12-01")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
+        search("status=PAYMENT_PENDING")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        mvc.perform(get("/api/v1/admin/order/paid-count").cookie(accessToken(staff)))
+            .andExpect(jsonPath("$.data.count").value(2));
+    }
+
+    @Test
+    @DisplayName("상세: 주문한 사람·상품 코드·상태 기록(직원만 이름)·이체 전 환불 계좌·할 수 있는 버튼을 준다. 보이지 않는 시도는 404")
+    void detail() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        historyRepository.save(SalesOrderStatusHistory.of(order, null, LocalDateTime.now()));
+        order.ready(DeliveryMethod.PARCEL);
+        historyRepository.save(SalesOrderStatusHistory.of(order, staff, LocalDateTime.now().plusSeconds(1)));
+        refundRepository.save(SalesOrderRefund.transfer(order, null, 10_000, RefundAccount.of(Bank.KOOKMIN, "12345678901234", "김주방")));
+        SalesOrder hidden = newOrder("김주방", "홍길동");
+        em.flush();
+        em.clear();
+
+        mvc.perform(get("/api/v1/admin/order/" + order.getId()).cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.ordererName").value("김주방"))
+            .andExpect(jsonPath("$.data.ordererPhone").value("01099998888"))
+            .andExpect(jsonPath("$.data.items[0].productCode").value("RFUR-00001-01"))
+            .andExpect(jsonPath("$.data.items[0].productOptionId").value(fridge.getId()))
+            .andExpect(jsonPath("$.data.history[*].status").value(contains("PAID", "READY")))
+            .andExpect(jsonPath("$.data.history[0].changedByName").doesNotExist())
+            .andExpect(jsonPath("$.data.history[1].changedByName").value("박담당"))
+            .andExpect(jsonPath("$.data.refunds[0].method").value("TRANSFER"))
+            .andExpect(jsonPath("$.data.refunds[0].bankName").value("국민은행"))
+            .andExpect(jsonPath("$.data.refunds[0].accountNo").value("12345678901234"))
+            .andExpect(jsonPath("$.data.actions").value(contains("TRACKING", "CANCEL")));
+        mvc.perform(get("/api/v1/admin/order/" + hidden.getId()).cookie(accessToken(staff)))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("고객은 403. 목록·상세는 개인정보 열람 기록에 남고 개수는 남기지 않는다")
+    void accessAndAudit() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        em.flush();
+
+        mvc.perform(get("/api/v1/admin/order?status=PAID").cookie(accessToken(kim))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/order/paid-count").cookie(accessToken(staff))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/admin/order/" + order.getId()).cookie(accessToken(staff))).andExpect(status().isOk());
+
+        assertThat(auditLogRepository.findAll())
+            .extracting(PrivacyAuditLog::getPath)
+            .containsExactly("/api/v1/admin/order", "/api/v1/admin/order/" + order.getId());
+    }
+
+    private ResultActions search(String query) throws Exception {
+        return mvc.perform(get("/api/v1/admin/order?" + query).cookie(accessToken(staff)));
+    }
+
+    private SalesOrder paidOrder(String ordererName, String recipientName, LocalDateTime createdAt) {
+        SalesOrder order = newOrder(ordererName, recipientName);
+        order.pay("20261214-%04d".formatted(seq), createdAt);
+        em.flush();
+        jdbc.update("UPDATE sales_order SET created_at = ?, orderer_name = ? WHERE id = ?", createdAt, ordererName, order.getId());
+        em.refresh(order);
+        return order;
+    }
+
+    private SalesOrder newOrder(String ordererName, String recipientName) {
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            kim,
+            "01099998888",
+            null,
+            Recipient.of(recipientName, "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            1_800_000,
+            PaymentMethod.CARD,
+            "pay-" + (++seq),
+            LocalDateTime.now().plusMinutes(10)));
+        itemRepository.save(SalesOrderItem.catalog(order, 1, fridge, 1));
+        return order;
+    }
+
+    private Cookie accessToken(Account account) {
+        return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+}

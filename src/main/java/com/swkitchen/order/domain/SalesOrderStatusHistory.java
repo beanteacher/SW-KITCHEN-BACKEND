@@ -50,6 +50,7 @@ public class SalesOrderStatusHistory {
         history.status = order.getStatus();
         history.changedBy = changedBy;
         history.createdAt = at;
+        order.addHistory(history);
         return history;
     }
 }

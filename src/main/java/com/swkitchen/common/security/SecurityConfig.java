@@ -70,6 +70,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/estimate/all").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/estimate/*/staff").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers("/api/v1/admin/estimate/**", "/api/v1/admin/estimate").hasAuthority("ESTIMATE_MANAGE")
+                .requestMatchers("/api/v1/admin/order/**", "/api/v1/admin/order", "/api/v1/admin/order-claim/**", "/api/v1/admin/order-claim")
+                    .hasAuthority("ORDER_MANAGE")
                 // 새 백오피스 경로는 권한을 정해 위에 더하기 전까지 막는다
                 .requestMatchers("/api/v1/admin/**").denyAll()
                 .anyRequest().authenticated())

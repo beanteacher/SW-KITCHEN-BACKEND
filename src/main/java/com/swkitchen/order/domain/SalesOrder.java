@@ -161,6 +161,10 @@ public class SalesOrder {
     @OrderBy("id")
     private List<SalesOrderRefund> refunds = new ArrayList<>();
 
+    @OneToMany(mappedBy = "order")
+    @OrderBy("createdAt ASC, id ASC")
+    private List<SalesOrderStatusHistory> histories = new ArrayList<>();
+
     /**
      * [결제하기]를 누르면 결제 창이 열린 상태로 만든다. 주문 번호는 결제가 끝나거나 가상계좌를 받을 때 매긴다.
      * 주문한 사람의 휴대폰 번호는 본인확인 정보에 있어 부르는 쪽이 넘긴다
@@ -276,6 +280,26 @@ public class SalesOrder {
         this.payDueAt = null;
     }
 
+    /** [배송 준비 완료]: 결제 완료일 때만 */
+    public boolean canReady() {
+        return status == OrderStatus.PAID;
+    }
+
+    /** [운송장 등록]·[운송장 변경]: 택배이고 배송 준비 완료·배송 중일 때 */
+    public boolean canRegisterTracking() {
+        return deliveryMethod == DeliveryMethod.PARCEL && (status == OrderStatus.READY || status == OrderStatus.SHIPPING);
+    }
+
+    /** [배송 완료]: 직접 배달은 배송 준비 완료, 택배는 배송 중일 때 */
+    public boolean canDeliver() {
+        return deliveryMethod == DeliveryMethod.DIRECT ? status == OrderStatus.READY : status == OrderStatus.SHIPPING;
+    }
+
+    /** 직원 [주문 취소]: 배송 완료 전 모든 상태 */
+    public boolean isCancelableByStaff() {
+        return OrderStatus.BEFORE_DELIVERY.contains(status);
+    }
+
     /** 배송 완료 전이거나 처리 중인 반품·교환 신청이 있으면 고객이 탈퇴할 수 없다 */
     public boolean blocksWithdrawal() {
         return OrderStatus.BEFORE_DELIVERY.contains(status) || claims.stream().anyMatch(claim -> claim.getStatus() == ClaimStatus.REQUESTED);
@@ -308,6 +332,14 @@ public class SalesOrder {
 
     public List<SalesOrderRefund> getRefunds() {
         return Collections.unmodifiableList(refunds);
+    }
+
+    public List<SalesOrderStatusHistory> getHistories() {
+        return Collections.unmodifiableList(histories);
+    }
+
+    void addHistory(SalesOrderStatusHistory history) {
+        histories.add(history);
     }
 
     void addRefund(SalesOrderRefund refund) {

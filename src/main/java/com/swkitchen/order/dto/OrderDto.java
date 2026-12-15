@@ -13,11 +13,14 @@ import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
 import com.swkitchen.order.domain.RefundAccount;
+import com.swkitchen.order.domain.RefundMethod;
+import com.swkitchen.order.domain.RefundSource;
 import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderClaim;
 import com.swkitchen.order.domain.SalesOrderItem;
 import com.swkitchen.order.domain.SalesOrderRefund;
+import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
@@ -28,6 +31,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
@@ -363,6 +367,244 @@ public class OrderDto {
     public enum RecartSkipReason {
         UNAVAILABLE,
         QTY_REDUCED
+    }
+
+    // ── 백오피스 API 요청·응답 ──
+
+    /** 주문 관리 탭 목록. 탭(status)은 보이는 주문 상태 하나. 기간은 주문일 */
+    public record AdminSearchRequest(
+            @NotNull(message = "탭을 골라 주세요.") OrderStatus status,
+            @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
+            LocalDate from,
+            LocalDate to) {
+
+        public AdminSearchRequest {
+            keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
+        }
+
+        @AssertTrue(message = "탭을 골라 주세요.")
+        public boolean isVisibleStatus() {
+            return status == null || !OrderStatus.HIDDEN.contains(status);
+        }
+    }
+
+    /** 주문 관리 한 줄. 상품 칸은 장바구니 주문이면 대표 품명·품목 수, 견적 주문이면 견적 이름 재료로 화면이 만든다 */
+    public record AdminSummaryResponse(
+            Long id,
+            String orderNo,
+            LocalDateTime createdAt,
+            String ordererName,
+            String representativeItemName,
+            int itemCount,
+            long totalAmount,
+            PaymentMethod paymentMethod,
+            OrderType orderType,
+            EstimateName estimateName,
+            String estimateStaffName) {
+
+        public static AdminSummaryResponse from(SalesOrder order) {
+            return new AdminSummaryResponse(
+                order.getId(),
+                order.getOrderNo(),
+                order.getCreatedAt(),
+                order.getOrdererName(),
+                order.getItems().get(0).getItemName(),
+                order.getItems().size(),
+                order.getTotalAmount(),
+                order.getPaymentMethod(),
+                OrderType.of(order),
+                EstimateName.from(order),
+                staffNameOf(order));
+        }
+    }
+
+    public record CountResponse(long count) {
+    }
+
+    /** 주문 상세 다음 상태 버튼. 화면은 규칙을 따로 계산하지 않고 이것으로 버튼을 정한다 */
+    public enum OrderAction {
+        READY,
+        TRACKING,
+        DELIVER,
+        CANCEL
+    }
+
+    /** 주문 상세 (직원). 고객 상세에 주문한 사람·상품 코드·견적 담당자·상태 기록·환불 처리 정보를 더하고, 버튼은 actions 로 정한다 */
+    public record AdminDetailResponse(
+            Long id,
+            String orderNo,
+            OrderStatus status,
+            int version,
+            LocalDateTime createdAt,
+            LocalDateTime paidAt,
+            OrderType orderType,
+            Long estimateRequestId,
+            EstimateName estimateName,
+            String estimateStaffName,
+            String ordererName,
+            String ordererPhone,
+            PaymentMethod paymentMethod,
+            long totalAmount,
+            long refundedAmount,
+            VirtualAccount virtualAccount,
+            String recipientName,
+            String recipientPhone,
+            String zipCode,
+            String address,
+            String addressDetail,
+            String deliveryRequest,
+            DeliveryMethod deliveryMethod,
+            String courier,
+            String trackingNo,
+            LocalDateTime deliveredAt,
+            LocalDateTime canceledAt,
+            String canceledByName,
+            String cancelReason,
+            List<AdminItemResponse> items,
+            List<ClaimResponse> claims,
+            List<AdminRefundResponse> refunds,
+            List<HistoryResponse> history,
+            List<OrderAction> actions) {
+
+        public static AdminDetailResponse from(SalesOrder order) {
+            Recipient recipient = order.getRecipient();
+            List<AdminItemResponse> items = order.getItems().stream().map(AdminItemResponse::from).toList();
+            List<ClaimResponse> claims = order.getClaims().stream().map(ClaimResponse::from).toList();
+            List<AdminRefundResponse> refunds = order.getRefunds().stream().map(AdminRefundResponse::from).toList();
+            List<HistoryResponse> history = order.getHistories().stream().map(HistoryResponse::from).toList();
+            String canceledByName = order.getCanceledBy() == null ? null : order.getCanceledBy().getName();
+            return new AdminDetailResponse(
+                order.getId(),
+                order.getOrderNo(),
+                order.getStatus(),
+                order.getVersion(),
+                order.getCreatedAt(),
+                order.getPaidAt(),
+                OrderType.of(order),
+                order.isEstimateOrder() ? order.getEstimateRequest().getId() : null,
+                EstimateName.from(order),
+                staffNameOf(order),
+                order.getOrdererName(),
+                order.getOrdererPhone(),
+                order.getPaymentMethod(),
+                order.getTotalAmount(),
+                order.getRefundedAmount(),
+                VirtualAccount.from(order),
+                recipient.getName(),
+                recipient.getPhone(),
+                recipient.getAddress().getZipCode(),
+                recipient.getAddress().getAddress(),
+                recipient.getAddress().getAddressDetail(),
+                recipient.getDeliveryRequest(),
+                order.getDeliveryMethod(),
+                order.getCourier(),
+                order.getTrackingNo(),
+                order.getDeliveredAt(),
+                order.getCanceledAt(),
+                canceledByName,
+                order.getCancelReason(),
+                items,
+                claims,
+                refunds,
+                history,
+                actions(order));
+        }
+
+        private static List<OrderAction> actions(SalesOrder order) {
+            List<OrderAction> actions = new ArrayList<>();
+            if (order.canReady()) {
+                actions.add(OrderAction.READY);
+            }
+            if (order.canRegisterTracking()) {
+                actions.add(OrderAction.TRACKING);
+            }
+            if (order.canDeliver()) {
+                actions.add(OrderAction.DELIVER);
+            }
+            if (order.isCancelableByStaff()) {
+                actions.add(OrderAction.CANCEL);
+            }
+            return actions;
+        }
+    }
+
+    public record AdminItemResponse(
+            Long id,
+            int lineNo,
+            ItemType itemType,
+            Long productOptionId,
+            String productCode,
+            String itemName,
+            String spec,
+            int quantity,
+            int unitPrice,
+            long amount,
+            int returnedQty) {
+
+        static AdminItemResponse from(SalesOrderItem item) {
+            Long optionId = item.getProductOption() == null ? null : item.getProductOption().getId();
+            return new AdminItemResponse(
+                item.getId(),
+                item.getLineNo(),
+                item.getItemType(),
+                optionId,
+                item.getProductCode(),
+                item.getItemName(),
+                item.getSpec(),
+                item.getQuantity(),
+                item.getUnitPrice(),
+                item.amount(),
+                item.getReturnedQty());
+        }
+    }
+
+    /** 환불 한 줄. 이체할 계좌는 계좌 이체 환불 대기일 때만 준다 (이체가 끝나면 지운다) */
+    public record AdminRefundResponse(
+            Long id,
+            long amount,
+            RefundMethod method,
+            RefundStatus status,
+            String bankName,
+            String accountNo,
+            String holder,
+            RefundSource completedSource,
+            String completedByName,
+            LocalDateTime createdAt,
+            LocalDateTime completedAt) {
+
+        static AdminRefundResponse from(SalesOrderRefund refund) {
+            RefundAccount account = refund.getStatus() == RefundStatus.PENDING ? refund.getRefundAccount() : null;
+            boolean hasAccount = account != null && account.getBank() != null;
+            String completedByName = refund.getCompletedBy() == null ? null : refund.getCompletedBy().getName();
+            return new AdminRefundResponse(
+                refund.getId(),
+                refund.getAmount(),
+                refund.getMethod(),
+                refund.getStatus(),
+                hasAccount ? account.getBank().getDisplayName() : null,
+                hasAccount ? account.getAccountNo() : null,
+                hasAccount ? account.getHolder() : null,
+                refund.getCompletedSource(),
+                completedByName,
+                refund.getCreatedAt(),
+                refund.getCompletedAt());
+        }
+    }
+
+    /** 상태 기록 한 줄. 고객·결제·정리 작업이 바꿨으면 changedByName 이 없다 */
+    public record HistoryResponse(OrderStatus status, String changedByName, LocalDateTime createdAt) {
+
+        static HistoryResponse from(SalesOrderStatusHistory history) {
+            String changedByName = history.getChangedBy() == null ? null : history.getChangedBy().getName();
+            return new HistoryResponse(history.getStatus(), changedByName, history.getCreatedAt());
+        }
+    }
+
+    private static String staffNameOf(SalesOrder order) {
+        if (!order.isEstimateOrder() || order.getEstimateRequest().getStaff() == null) {
+            return null;
+        }
+        return order.getEstimateRequest().getStaff().getName();
     }
 
     private static String blankToNull(String value) {

@@ -57,7 +57,7 @@ public class WithdrawnOrderCleaner {
             order.getClaims().forEach(claim -> claimItemRepository.deleteAll(claim.getItems()));
             List<SalesOrderClaim> claims = order.getClaims();
             claimRepository.deleteAll(claims);
-            historyRepository.deleteAll(historyRepository.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId()));
+            historyRepository.deleteAll(order.getHistories());
             itemRepository.deleteAll(order.getItems());
         }
         orderRepository.deleteAll(orders);
