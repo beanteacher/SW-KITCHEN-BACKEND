@@ -42,6 +42,29 @@ public class AdminOrderController {
         return ResponseEntity.ok(ApiResponse.success(count));
     }
 
+    @GetMapping("/refund")
+    public ResponseEntity<ApiResponse<PageResponse<OrderDto.PendingRefundResponse>>> searchPendingRefunds(Pageable pageable) {
+        PageResponse<OrderDto.PendingRefundResponse> refunds = adminOrderService.searchPendingRefunds(pageable);
+
+        return ResponseEntity.ok(ApiResponse.success(refunds));
+    }
+
+    @GetMapping("/refund/pending-count")
+    public ResponseEntity<ApiResponse<OrderDto.CountResponse>> countPendingRefunds() {
+        OrderDto.CountResponse count = adminOrderService.countPendingRefunds();
+
+        return ResponseEntity.ok(ApiResponse.success(count));
+    }
+
+    @PostMapping(value = "/refund/complete", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.RefundCompleteResponse>> completeRefunds(
+            @AuthenticationPrincipal Long accountId,
+            @Valid @RequestBody OrderDto.RefundCompleteRequest request) {
+        OrderDto.RefundCompleteResponse result = adminOrderService.completeRefunds(accountId, request);
+
+        return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> get(@PathVariable Long id) {
         OrderDto.AdminDetailResponse detail = adminOrderService.get(id);

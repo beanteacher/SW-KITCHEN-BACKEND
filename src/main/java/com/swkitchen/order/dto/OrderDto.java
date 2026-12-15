@@ -412,6 +412,11 @@ public class OrderDto {
             @Valid RefundAccountRequest refundAccount) {
     }
 
+    /** [선택 환불 완료]. 은행에서 이체를 마친 환불 줄 */
+    public record RefundCompleteRequest(
+            @NotEmpty(message = "환불 완료할 건을 골라 주세요.") @Size(max = 100, message = "한 번에 100건까지 고를 수 있습니다.") List<@NotNull Long> refundIds) {
+    }
+
     /** 주문 관리 한 줄. 상품 칸은 장바구니 주문이면 대표 품명·품목 수, 견적 주문이면 견적 이름 재료로 화면이 만든다 */
     public record AdminSummaryResponse(
             Long id,
@@ -443,6 +448,47 @@ public class OrderDto {
     }
 
     public record CountResponse(long count) {
+    }
+
+    public enum RefundKind {
+        CANCEL,
+        RETURN
+    }
+
+    /** [환불 대기] 한 줄. 이체해야 하므로 계좌 번호를 풀어서 준다. 이체 메모는 주문 번호다 */
+    public record PendingRefundResponse(
+            Long id,
+            Long orderId,
+            String orderNo,
+            String ordererName,
+            RefundKind kind,
+            long amount,
+            Bank bankCode,
+            String bankName,
+            String accountNo,
+            String holder,
+            LocalDateTime createdAt) {
+
+        public static PendingRefundResponse from(SalesOrderRefund refund) {
+            SalesOrder order = refund.getOrder();
+            RefundAccount account = refund.getRefundAccount();
+            return new PendingRefundResponse(
+                refund.getId(),
+                order.getId(),
+                order.getOrderNo(),
+                order.getOrdererName(),
+                refund.getClaim() == null ? RefundKind.CANCEL : RefundKind.RETURN,
+                refund.getAmount(),
+                account.getBank(),
+                account.getBank().getDisplayName(),
+                account.getAccountNo(),
+                account.getHolder(),
+                refund.getCreatedAt());
+        }
+    }
+
+    /** 그 사이 다른 직원이 먼저 끝낸 줄은 skipped 에 담고 건너뛴다 */
+    public record RefundCompleteResponse(int completed, List<Long> skipped) {
     }
 
     /** 주문 상세 다음 상태 버튼. 화면은 규칙을 따로 계산하지 않고 이것으로 버튼을 정한다 */

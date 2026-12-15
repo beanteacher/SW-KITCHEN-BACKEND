@@ -6,16 +6,27 @@ import com.swkitchen.common.exception.ErrorCode;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.estimate.service.EstimateService;
+import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.RefundAccount;
+import com.swkitchen.order.domain.RefundMethod;
+import com.swkitchen.order.domain.RefundSource;
+import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
+import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -33,6 +44,7 @@ public class AdminOrderService {
     private final EstimateRequestRepository estimateRequestRepository;
     private final EstimateService estimateService;
     private final OrderService orderService;
+    private final SalesOrderRefundRepository refundRepository;
 
     @Transactional(readOnly = true)
     public PageResponse<OrderDto.AdminSummaryResponse> search(OrderDto.AdminSearchRequest request, Pageable pageable) {
@@ -108,6 +120,40 @@ public class AdminOrderService {
         orderService.cancelAndRefund(order, accountRepository.getReferenceById(staffId), request.reason(), refundAccount);
 
         return OrderDto.AdminDetailResponse.from(order);
+    }
+
+    /** [환불 대기] 탭. 직원이 이체할 환불만 오래된 순 */
+    @Transactional(readOnly = true)
+    public PageResponse<OrderDto.PendingRefundResponse> searchPendingRefunds(Pageable pageable) {
+        return PageResponse.from(refundRepository
+            .findByMethodAndStatusOrderByCreatedAtAscIdAsc(RefundMethod.TRANSFER, RefundStatus.PENDING, pageable)
+            .map(OrderDto.PendingRefundResponse::from));
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDto.CountResponse countPendingRefunds() {
+        return new OrderDto.CountResponse(refundRepository.countByMethodAndStatus(RefundMethod.TRANSFER, RefundStatus.PENDING));
+    }
+
+    /**
+     * [선택 환불 완료]. 줄을 id 순서로 잠근 뒤 이체 환불 대기만 완료한다. 두 직원이 같은 줄을 함께 골라도 한 번만 완료되고,
+     * 이미 끝났거나 없거나 포트원이 끝낼 카드 환불은 건너뛴다
+     */
+    public OrderDto.RefundCompleteResponse completeRefunds(Long staffId, OrderDto.RefundCompleteRequest request) {
+        List<Long> ids = request.refundIds().stream().distinct().toList();
+        Map<Long, SalesOrderRefund> locked = refundRepository.findByIdInOrderByIdAsc(ids).stream()
+            .collect(Collectors.toMap(SalesOrderRefund::getId, Function.identity()));
+        Account staff = accountRepository.getReferenceById(staffId);
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> skipped = new ArrayList<>();
+        for (Long id : ids) {
+            SalesOrderRefund refund = locked.get(id);
+            boolean completed = refund != null && refund.getMethod() == RefundMethod.TRANSFER && refund.complete(RefundSource.STAFF, staff, now);
+            if (!completed) {
+                skipped.add(id);
+            }
+        }
+        return new OrderDto.RefundCompleteResponse(ids.size() - skipped.size(), skipped);
     }
 
     /** 주문을 잠그고, 화면을 연 뒤 다른 사람이 바꿨으면 거부한다 */

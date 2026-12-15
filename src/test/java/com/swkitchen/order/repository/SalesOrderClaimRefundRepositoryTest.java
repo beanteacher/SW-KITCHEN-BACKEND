@@ -13,6 +13,7 @@ import com.swkitchen.order.domain.ClaimStatus;
 import com.swkitchen.order.domain.ClaimType;
 import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.RefundAccount;
+import com.swkitchen.order.domain.RefundMethod;
 import com.swkitchen.order.domain.RefundSource;
 import com.swkitchen.order.domain.RefundStatus;
 import com.swkitchen.order.domain.SalesOrder;
@@ -151,14 +152,14 @@ class SalesOrderClaimRefundRepositoryTest {
         assertThat(saved.getStatus()).isEqualTo(RefundStatus.DONE);
         assertThat(saved.getCompletedSource()).isEqualTo(RefundSource.PORTONE);
         assertThat(saved.getCompletedBy()).isNull();
-        assertThat(refundRepository.countByStatus(RefundStatus.PENDING)).isZero();
+        assertThat(refundRepository.countByMethodAndStatus(RefundMethod.TRANSFER, RefundStatus.PENDING)).isZero();
     }
 
     @Test
     @DisplayName("이체 환불은 계좌를 들고 환불 대기로 시작하고, 직원이 환불 완료하면 계좌가 지워진다. 두 번 완료해도 한 번만 바뀐다")
     void transferRefund() {
         SalesOrderRefund refund = refundRepository.saveAndFlush(SalesOrderRefund.transfer(order, null, 1_500_000, account()));
-        assertThat(refundRepository.countByStatus(RefundStatus.PENDING)).isEqualTo(1);
+        assertThat(refundRepository.countByMethodAndStatus(RefundMethod.TRANSFER, RefundStatus.PENDING)).isEqualTo(1);
 
         List<SalesOrderRefund> locked = refundRepository.findByIdInOrderByIdAsc(List.of(refund.getId()));
         boolean first = locked.get(0).complete(RefundSource.STAFF, fx.staff(), NOW.plusDays(1));

@@ -41,6 +41,7 @@ import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -266,11 +267,49 @@ class AdminOrderControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value("운송장 번호를 숫자로 입력해 주세요."));
     }
 
+    @Test
+    @DisplayName("환불 대기: 직원이 이체할 환불만 오래된 순으로 계좌를 풀어 준다. 선택 환불 완료는 이체 대기만 끝내고 끝난 줄·카드 환불은 건너뛴다")
+    void pendingRefunds() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        SalesOrderRefund first = refundRepository.save(SalesOrderRefund.transfer(order, null, 10_000, RefundAccount.of(Bank.KOOKMIN, "111", "김주방")));
+        SalesOrderRefund second = refundRepository.save(SalesOrderRefund.transfer(order, null, 20_000, RefundAccount.of(Bank.SHINHAN, "222", "김주방")));
+        SalesOrderRefund card = refundRepository.save(SalesOrderRefund.cardPending(order, null, 30_000, "cancel-1"));
+        em.flush();
+
+        mvc.perform(get("/api/v1/admin/order/refund").cookie(accessToken(staff)))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(first.getId().intValue(), second.getId().intValue())))
+            .andExpect(jsonPath("$.data.content[0].kind").value("CANCEL"))
+            .andExpect(jsonPath("$.data.content[0].orderNo").value(order.getOrderNo()))
+            .andExpect(jsonPath("$.data.content[0].bankCode").value("KOOKMIN"))
+            .andExpect(jsonPath("$.data.content[0].accountNo").value("111"));
+        mvc.perform(get("/api/v1/admin/order/refund/pending-count").cookie(accessToken(staff)))
+            .andExpect(jsonPath("$.data.count").value(2));
+
+        completeRefunds(first.getId(), card.getId())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.completed").value(1))
+            .andExpect(jsonPath("$.data.skipped").value(contains(card.getId().intValue())));
+        completeRefunds(first.getId(), second.getId())
+            .andExpect(jsonPath("$.data.completed").value(1))
+            .andExpect(jsonPath("$.data.skipped").value(contains(first.getId().intValue())));
+        em.flush();
+
+        assertThat(jdbc.queryForList("SELECT CONCAT(status, ':', COALESCE(completed_source, '-'), ':', COALESCE(refund_holder, '-')) FROM sales_order_refund ORDER BY id", String.class))
+            .containsExactly("DONE:STAFF:-", "DONE:STAFF:-", "PENDING:-:-");
+        assertThat(jdbc.queryForObject("SELECT completed_by_account_id FROM sales_order_refund WHERE id = ?", Long.class, first.getId())).isEqualTo(staff.getId());
+    }
+
+    private ResultActions completeRefunds(Long... ids) throws Exception {
+        String body = "{\"refundIds\":[" + String.join(",", Arrays.stream(ids).map(String::valueOf).toList()) + "]}";
+        return post("/api/v1/admin/order/refund/complete", body);
+    }
+
+    private ResultActions post(String url, String body) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.post(url).cookie(accessToken(staff)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
     private ResultActions post(SalesOrder order, String action, String body) throws Exception {
-        return mvc.perform(MockMvcRequestBuilders.post("/api/v1/admin/order/" + order.getId() + "/" + action)
-            .cookie(accessToken(staff))
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(body));
+        return post("/api/v1/admin/order/" + order.getId() + "/" + action, body);
     }
 
     private ResultActions tracking(SalesOrder order, int version, String courier, String trackingNo) throws Exception {
