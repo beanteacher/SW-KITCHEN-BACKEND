@@ -389,6 +389,18 @@ public class EstimateService {
     }
 
     // 주문 완료·이미 취소면 막는다. 견적서에 잡아 둔 재고품·중고품 수량을 되돌린다
+    /**
+     * 직원이 견적 주문을 취소하면 그 견적도 취소한다. 입금 전(견적 완료)이면 견적이 잡아 둔 수량을 되돌리고,
+     * 결제 뒤(주문 완료)면 잡아 둔 수량은 결제 때 이미 판매로 넘겼다. 견적 행은 부르는 쪽이 먼저 잠근다
+     */
+    public void cancelForCanceledOrder(EstimateRequest estimateRequest) {
+        if (estimateRequest.getStatus() == EstimateStatus.QUOTED) {
+            estimateRepository.findByEstimateRequestId(estimateRequest.getId())
+                .ifPresent(estimate -> changeReserved(reservedByOption(estimate.getItems()), Map.of()));
+        }
+        estimateRequest.cancel(LocalDateTime.now());
+    }
+
     private Estimate cancel(EstimateRequest estimateRequest) {
         if (estimateRequest.getStatus() == EstimateStatus.ORDERED || estimateRequest.getStatus() == EstimateStatus.CANCELED) {
             throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);

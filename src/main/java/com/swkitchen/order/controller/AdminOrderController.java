@@ -69,6 +69,16 @@ public class AdminOrderController {
         return ResponseEntity.ok(ApiResponse.success(detail));
     }
 
+    @PostMapping(value = "/{id}/cancel", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> cancel(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.StaffCancelRequest request) {
+        OrderDto.AdminDetailResponse detail = adminOrderService.cancel(accountId, id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
     @PostMapping(value = "/{id}/deliver", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> deliver(
             @AuthenticationPrincipal Long accountId,

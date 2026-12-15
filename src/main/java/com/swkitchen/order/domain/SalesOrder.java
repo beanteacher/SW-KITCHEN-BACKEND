@@ -295,6 +295,11 @@ public class SalesOrder {
         return deliveryMethod == DeliveryMethod.DIRECT ? status == OrderStatus.READY : status == OrderStatus.SHIPPING;
     }
 
+    /** 결제가 끝난 뒤 계좌 입금으로 낸 돈은 직원이 고객 계좌로 이체해 돌려준다 (취소 때 환불 계좌가 필요하다) */
+    public boolean refundsByTransfer() {
+        return paymentMethod == PaymentMethod.VIRTUAL_ACCOUNT && paidAt != null && status != OrderStatus.CANCELED;
+    }
+
     /** 직원 [주문 취소]: 배송 완료 전 모든 상태 */
     public boolean isCancelableByStaff() {
         return OrderStatus.BEFORE_DELIVERY.contains(status);

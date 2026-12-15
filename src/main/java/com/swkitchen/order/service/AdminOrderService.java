@@ -3,9 +3,13 @@ package com.swkitchen.order.service;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.estimate.domain.EstimateRequest;
+import com.swkitchen.estimate.repository.EstimateRequestRepository;
+import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.RefundAccount;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
@@ -26,6 +30,9 @@ public class AdminOrderService {
     private final SalesOrderRepository orderRepository;
     private final SalesOrderStatusHistoryRepository historyRepository;
     private final AccountRepository accountRepository;
+    private final EstimateRequestRepository estimateRequestRepository;
+    private final EstimateService estimateService;
+    private final OrderService orderService;
 
     @Transactional(readOnly = true)
     public PageResponse<OrderDto.AdminSummaryResponse> search(OrderDto.AdminSearchRequest request, Pageable pageable) {
@@ -76,6 +83,31 @@ public class AdminOrderService {
         }
         order.deliver(LocalDateTime.now());
         return recordChange(staffId, order);
+    }
+
+    /**
+     * 직원 [주문 취소]. 배송 완료 전 모든 주문을 취소하고 낸 돈을 모두 돌려준다. 견적 주문이면 그 견적도 취소한다.
+     * 다른 처리와 같은 순서로 견적 행을 먼저 잠그고 주문을 잠근다
+     */
+    public OrderDto.AdminDetailResponse cancel(Long staffId, Long id, OrderDto.StaffCancelRequest request) {
+        SalesOrder found = findVisible(id);
+        EstimateRequest estimateRequest = found.isEstimateOrder()
+            ? estimateRequestRepository.findWithLockById(found.getEstimateRequest().getId()).orElseThrow()
+            : null;
+        SalesOrder order = lockVisible(id, request.version());
+        if (!order.isCancelableByStaff()) {
+            throw new AppException(ErrorCode.ORDER_NOT_CANCELABLE);
+        }
+        if (order.refundsByTransfer() && request.refundAccount() == null) {
+            throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
+        }
+        if (estimateRequest != null) {
+            estimateService.cancelForCanceledOrder(estimateRequest);
+        }
+        RefundAccount refundAccount = request.refundAccount() == null ? null : request.refundAccount().toRefundAccount();
+        orderService.cancelAndRefund(order, accountRepository.getReferenceById(staffId), request.reason(), refundAccount);
+
+        return OrderDto.AdminDetailResponse.from(order);
     }
 
     /** 주문을 잠그고, 화면을 연 뒤 다른 사람이 바꿨으면 거부한다 */

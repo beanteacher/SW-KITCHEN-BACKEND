@@ -119,32 +119,45 @@ public class OrderService {
         if (order.getVersion() != request.version()) {
             throw new AppException(ErrorCode.ORDER_MODIFIED);
         }
-        boolean transferRefund = order.getStatus() == OrderStatus.PAID && order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT;
-        if (transferRefund && request.refundAccount() == null) {
+        if (order.refundsByTransfer() && request.refundAccount() == null) {
             throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
         }
+        RefundAccount refundAccount = request.refundAccount() == null ? null : request.refundAccount().toRefundAccount();
+        cancelAndRefund(order, null, null, refundAccount);
+
+        return OrderDto.DetailResponse.of(order, LocalDate.now());
+    }
+
+    /**
+     * 주문 전체를 취소하고 낸 돈을 모두 돌려준다. 고객 취소(staff 없음)와 직원 취소가 함께 쓴다.
+     * 입금 대기: 돈이 없어 가상계좌만 닫고 잡아 둔 수량을 되돌린다.
+     * 결제 뒤: 판매로 넘긴 수량을 재고로 되돌리고, 카드는 포트원 결제 취소, 계좌 입금은 직원이 이체할 환불 대기(refundAccount 로).
+     * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
+     */
+    public void cancelAndRefund(SalesOrder order, Account staff, String reason, RefundAccount refundAccount) {
         LocalDateTime now = LocalDateTime.now();
-        OrderStatus before = order.getStatus();
-        if (before == OrderStatus.AWAITING_DEPOSIT) {
+        boolean awaitingDeposit = order.getStatus() == OrderStatus.AWAITING_DEPOSIT;
+        if (awaitingDeposit) {
             orderStock.release(order);
         } else {
             orderStock.restock(order);
             order.increaseRefundedAmount(order.getTotalAmount());
         }
-        order.cancel(null, null, now);
-        historyRepository.save(SalesOrderStatusHistory.of(order, null, now));
+        boolean transferRefund = order.refundsByTransfer();
+        order.cancel(staff, reason, now);
+        historyRepository.save(SalesOrderStatusHistory.of(order, staff, now));
         // DB 오류를 포트원을 부르기 전에 드러내고, 응답에 올라간 version 을 담는다
         orderRepository.flush();
 
-        if (before == OrderStatus.AWAITING_DEPOSIT) {
+        if (awaitingDeposit) {
             paymentGateway.closeVirtualAccount(order.getPortonePaymentId());
         } else if (transferRefund) {
-            refundRepository.save(SalesOrderRefund.transfer(order, null, order.getTotalAmount(), request.refundAccount().toRefundAccount()));
+            refundRepository.save(SalesOrderRefund.transfer(order, null, order.getTotalAmount(), refundAccount));
         } else {
-            PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), CUSTOMER_CANCEL_REASON);
+            String gatewayReason = staff == null ? CUSTOMER_CANCEL_REASON : reason;
+            PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), gatewayReason);
             refundRepository.save(cardRefund(order, cancellation, now));
         }
-        return OrderDto.DetailResponse.of(order, now.toLocalDate());
     }
 
     /**

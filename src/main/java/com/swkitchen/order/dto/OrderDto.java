@@ -405,6 +405,13 @@ public class OrderDto {
     public record VersionRequest(@NotNull Integer version) {
     }
 
+    /** 직원 [주문 취소]. 계좌 입금으로 낸 주문은 고객에게 전화로 받은 환불 계좌가 필요하다 */
+    public record StaffCancelRequest(
+            @NotNull Integer version,
+            @NotBlank(message = "취소 사유를 입력해 주세요.") @Size(max = 100, message = "취소 사유는 100자 이하입니다.") String reason,
+            @Valid RefundAccountRequest refundAccount) {
+    }
+
     /** 주문 관리 한 줄. 상품 칸은 장바구니 주문이면 대표 품명·품목 수, 견적 주문이면 견적 이름 재료로 화면이 만든다 */
     public record AdminSummaryResponse(
             Long id,
