@@ -7,9 +7,14 @@ import com.swkitchen.order.service.AdminOrderService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,6 +45,36 @@ public class AdminOrderController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> get(@PathVariable Long id) {
         OrderDto.AdminDetailResponse detail = adminOrderService.get(id);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
+    @PostMapping(value = "/{id}/ready", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> ready(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.ReadyRequest request) {
+        OrderDto.AdminDetailResponse detail = adminOrderService.ready(accountId, id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
+    @PutMapping(value = "/{id}/tracking", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> registerTracking(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.TrackingRequest request) {
+        OrderDto.AdminDetailResponse detail = adminOrderService.registerTracking(accountId, id, request);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
+    @PostMapping(value = "/{id}/deliver", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.AdminDetailResponse>> deliver(
+            @AuthenticationPrincipal Long accountId,
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.VersionRequest request) {
+        OrderDto.AdminDetailResponse detail = adminOrderService.deliver(accountId, id, request);
 
         return ResponseEntity.ok(ApiResponse.success(detail));
     }

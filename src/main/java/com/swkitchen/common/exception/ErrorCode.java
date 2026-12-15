@@ -119,6 +119,8 @@ public enum ErrorCode {
     REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "환불받을 계좌를 입력해 주세요."),
     // 화면을 연 뒤 다른 직원·고객·정리 작업이 주문을 먼저 바꿨다
     ORDER_MODIFIED(HttpStatus.CONFLICT, "주문 상태가 바뀌었습니다. 다시 불러와 주세요."),
+    // 지금 상태에서 할 수 없는 배송 처리 (결제 완료가 아닌데 배송 준비 완료, 직접 배달인데 운송장 등록, 견적 주문을 택배로 등)
+    ORDER_STATUS_CHANGE_NOT_ALLOWED(HttpStatus.CONFLICT, "이 화면을 연 뒤 다른 사람이 주문 상태를 바꿨습니다. 아무것도 바꾸지 않았습니다."),
     // 배송 완료가 아니거나 신청 기간이 지났다. 품목 문제(주문제작품·수량 초과)면 errors 에 items[i].quantity 와 남은 수량을 담는다
     CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "배송 완료일부터 7일이 지나 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
     // 배송 완료 전 주문(입금 대기~배송 중)이나 처리 중인 반품·교환 신청이 있다

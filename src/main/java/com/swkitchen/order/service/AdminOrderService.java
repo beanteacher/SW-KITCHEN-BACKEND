@@ -3,10 +3,15 @@ package com.swkitchen.order.service;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderStatusHistory;
 import com.swkitchen.order.dto.OrderDto;
 import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
+import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -19,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AdminOrderService {
 
     private final SalesOrderRepository orderRepository;
+    private final SalesOrderStatusHistoryRepository historyRepository;
+    private final AccountRepository accountRepository;
 
     @Transactional(readOnly = true)
     public PageResponse<OrderDto.AdminSummaryResponse> search(OrderDto.AdminSearchRequest request, Pageable pageable) {
@@ -33,6 +40,60 @@ public class AdminOrderService {
     @Transactional(readOnly = true)
     public OrderDto.AdminDetailResponse get(Long id) {
         return OrderDto.AdminDetailResponse.from(findVisible(id));
+    }
+
+    /** [배송 준비 완료]. 결제 완료일 때만, 견적 주문은 직접 배달만 */
+    public OrderDto.AdminDetailResponse ready(Long staffId, Long id, OrderDto.ReadyRequest request) {
+        SalesOrder order = lockVisible(id, request.version());
+        boolean parcelEstimate = order.isEstimateOrder() && request.deliveryMethod() == DeliveryMethod.PARCEL;
+        if (!order.canReady() || parcelEstimate) {
+            throw new AppException(ErrorCode.ORDER_STATUS_CHANGE_NOT_ALLOWED);
+        }
+        order.ready(request.deliveryMethod());
+        return recordChange(staffId, order);
+    }
+
+    /** [운송장 등록]은 배송 중으로 바꾸고, 배송 중에 다시 넣으면 잘못 넣은 값을 고치는 것이라 상태 기록을 남기지 않는다 */
+    public OrderDto.AdminDetailResponse registerTracking(Long staffId, Long id, OrderDto.TrackingRequest request) {
+        SalesOrder order = lockVisible(id, request.version());
+        if (!order.canRegisterTracking()) {
+            throw new AppException(ErrorCode.ORDER_STATUS_CHANGE_NOT_ALLOWED);
+        }
+        OrderStatus before = order.getStatus();
+        order.registerTracking(request.courier(), request.trackingNo());
+        if (before == OrderStatus.SHIPPING) {
+            orderRepository.flush();
+            return OrderDto.AdminDetailResponse.from(order);
+        }
+        return recordChange(staffId, order);
+    }
+
+    /** [배송 완료]. 이날부터 7일 동안 고객이 반품·교환을 신청할 수 있다 */
+    public OrderDto.AdminDetailResponse deliver(Long staffId, Long id, OrderDto.VersionRequest request) {
+        SalesOrder order = lockVisible(id, request.version());
+        if (!order.canDeliver()) {
+            throw new AppException(ErrorCode.ORDER_STATUS_CHANGE_NOT_ALLOWED);
+        }
+        order.deliver(LocalDateTime.now());
+        return recordChange(staffId, order);
+    }
+
+    /** 주문을 잠그고, 화면을 연 뒤 다른 사람이 바꿨으면 거부한다 */
+    private SalesOrder lockVisible(Long id, int version) {
+        SalesOrder order = orderRepository.findWithLockById(id)
+            .filter(found -> !OrderStatus.HIDDEN.contains(found.getStatus()))
+            .orElseThrow(() -> new AppException(ErrorCode.ORDER_NOT_FOUND));
+        if (order.getVersion() != version) {
+            throw new AppException(ErrorCode.ORDER_MODIFIED);
+        }
+        return order;
+    }
+
+    /** 바뀐 상태를 바꾼 직원과 함께 기록하고, 응답에 올라갈 version 을 맞춘다 */
+    private OrderDto.AdminDetailResponse recordChange(Long staffId, SalesOrder order) {
+        historyRepository.save(SalesOrderStatusHistory.of(order, accountRepository.getReferenceById(staffId), LocalDateTime.now()));
+        orderRepository.flush();
+        return OrderDto.AdminDetailResponse.from(order);
     }
 
     /** 결제 창이 열렸거나 시간이 지난 시도는 직원에게도 없는 주문이다 */

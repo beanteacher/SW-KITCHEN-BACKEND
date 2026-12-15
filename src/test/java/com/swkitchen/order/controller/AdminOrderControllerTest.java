@@ -3,6 +3,7 @@ package com.swkitchen.order.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,9 +48,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -188,6 +191,93 @@ class AdminOrderControllerTest {
         assertThat(auditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getPath)
             .containsExactly("/api/v1/admin/order", "/api/v1/admin/order/" + order.getId());
+    }
+
+    @Test
+    @DisplayName("택배: 배송 준비 완료 → 운송장 등록(배송 중) → 운송장 변경(상태 그대로·기록 없음) → 배송 완료. 바꿀 때마다 바꾼 직원과 상태를 기록한다")
+    void parcelFlow() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        em.clear();
+
+        post(order, "ready", "{\"version\":%d,\"deliveryMethod\":\"PARCEL\"}".formatted(1))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("READY"))
+            .andExpect(jsonPath("$.data.actions").value(contains("TRACKING", "CANCEL")));
+        tracking(order, 2, "CJ대한통운", "684912345678")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("SHIPPING"))
+            .andExpect(jsonPath("$.data.actions").value(contains("TRACKING", "DELIVER", "CANCEL")));
+        tracking(order, 3, "롯데택배", "1234-5678")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("SHIPPING"))
+            .andExpect(jsonPath("$.data.courier").value("롯데택배"));
+        post(order, "deliver", "{\"version\":4}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("DELIVERED"))
+            .andExpect(jsonPath("$.data.deliveredAt").exists())
+            .andExpect(jsonPath("$.data.actions").isEmpty());
+
+        assertThat(jdbc.queryForList("SELECT status FROM sales_order_status_history WHERE changed_by_account_id = ? ORDER BY id", String.class, staff.getId()))
+            .containsExactly("READY", "SHIPPING", "DELIVERED");
+    }
+
+    @Test
+    @DisplayName("직접 배달은 운송장 없이 배송 준비 완료에서 배송 완료. 상태가 맞지 않으면 409 ORDER_STATUS_CHANGE_NOT_ALLOWED, version 이 다르면 409 ORDER_MODIFIED")
+    void directAndRejected() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        em.clear();
+
+        post(order, "deliver", "{\"version\":1}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ORDER_STATUS_CHANGE_NOT_ALLOWED"));
+        post(order, "ready", "{\"version\":0,\"deliveryMethod\":\"DIRECT\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ORDER_MODIFIED"));
+        post(order, "ready", "{\"version\":1,\"deliveryMethod\":\"DIRECT\"}")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.actions").value(contains("DELIVER", "CANCEL")));
+        tracking(order, 2, "CJ대한통운", "684912345678")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ORDER_STATUS_CHANGE_NOT_ALLOWED"));
+        post(order, "deliver", "{\"version\":2}").andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("견적 주문은 택배로 배송 준비 완료할 수 없고, 운송장 번호는 숫자와 - 만 받는다")
+    void estimateParcelAndValidation() throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        em.flush();
+        jdbc.update("""
+            INSERT INTO estimate_request (customer_account_id, staff_account_id, status, business_type, zip_code, address, address_detail, region_sido,
+              store_state, store_area, kitchen_area, gas_type, requirement, floor, has_elevator, custom_agreed_at, created_at, updated_at)
+            VALUES (?, ?, 'ORDERED', 'KOREAN', '12773', '경기 광주시', '1층', '경기', 'NEW', 25.0, 6.5, 'LNG', '4구 레인지', '1', FALSE, NOW(), NOW(), NOW())
+            """, kim.getId(), staff.getId());
+        Long requestId = jdbc.queryForObject("SELECT MAX(id) FROM estimate_request", Long.class);
+        jdbc.update("UPDATE sales_order SET estimate_request_id = ? WHERE id = ?", requestId, order.getId());
+        em.clear();
+
+        post(order, "ready", "{\"version\":1,\"deliveryMethod\":\"PARCEL\"}")
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ORDER_STATUS_CHANGE_NOT_ALLOWED"));
+        post(order, "ready", "{\"version\":1,\"deliveryMethod\":\"DIRECT\"}").andExpect(status().isOk());
+        tracking(order, 2, "CJ대한통운", "abc")
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors[0].field").value("trackingNo"))
+            .andExpect(jsonPath("$.errors[0].message").value("운송장 번호를 숫자로 입력해 주세요."));
+    }
+
+    private ResultActions post(SalesOrder order, String action, String body) throws Exception {
+        return mvc.perform(MockMvcRequestBuilders.post("/api/v1/admin/order/" + order.getId() + "/" + action)
+            .cookie(accessToken(staff))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body));
+    }
+
+    private ResultActions tracking(SalesOrder order, int version, String courier, String trackingNo) throws Exception {
+        return mvc.perform(put("/api/v1/admin/order/" + order.getId() + "/tracking")
+            .cookie(accessToken(staff))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"version\":%d,\"courier\":\"%s\",\"trackingNo\":\"%s\"}".formatted(version, courier, trackingNo)));
     }
 
     private ResultActions search(String query) throws Exception {

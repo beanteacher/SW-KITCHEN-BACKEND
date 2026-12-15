@@ -388,6 +388,23 @@ public class OrderDto {
         }
     }
 
+    /** [배송 준비 완료]. 견적 주문은 직접 배달만 */
+    public record ReadyRequest(
+            @NotNull Integer version,
+            @NotNull(message = "배송 방법을 골라 주세요.") DeliveryMethod deliveryMethod) {
+    }
+
+    /** [운송장 등록]·[운송장 변경]. 택배사 목록은 프론트 설정이고 서버는 글자만 본다 */
+    public record TrackingRequest(
+            @NotNull Integer version,
+            @NotBlank(message = "택배사를 골라 주세요.") @Size(max = 20, message = "택배사를 골라 주세요.") String courier,
+            @NotNull(message = "운송장 번호를 숫자로 입력해 주세요.")
+            @Pattern(regexp = "^[0-9-]{1,30}$", message = "운송장 번호를 숫자로 입력해 주세요.") String trackingNo) {
+    }
+
+    public record VersionRequest(@NotNull Integer version) {
+    }
+
     /** 주문 관리 한 줄. 상품 칸은 장바구니 주문이면 대표 품명·품목 수, 견적 주문이면 견적 이름 재료로 화면이 만든다 */
     public record AdminSummaryResponse(
             Long id,
