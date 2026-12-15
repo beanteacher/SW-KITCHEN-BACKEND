@@ -141,7 +141,9 @@ public class PaymentConfirmService {
         }
         PaymentGateway.VirtualAccount account = payment.virtualAccount();
         LocalDateTime depositDueAt = properties.depositDueAt(order.getCreatedAt().toLocalDate(), order.isEstimateOrder());
-        order.awaitDeposit(orderNoIssuer.issue(now.toLocalDate()), account.bankName(), account.accountNo(), account.holder(), depositDueAt);
+        // KCP 는 예금주를 주지 않는다. 그때는 당사 이름으로 보인다
+        String holder = account.holder() == null ? properties.virtualAccountHolder() : account.holder();
+        order.awaitDeposit(orderNoIssuer.issue(now.toLocalDate()), account.bankName(), account.accountNo(), holder, depositDueAt);
         historyRepository.save(SalesOrderStatusHistory.of(order, null, now));
     }
 

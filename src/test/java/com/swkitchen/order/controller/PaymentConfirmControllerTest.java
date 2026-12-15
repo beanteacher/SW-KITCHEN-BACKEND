@@ -230,6 +230,21 @@ class PaymentConfirmControllerTest {
     }
 
     @Test
+    @DisplayName("가상계좌 발급: 결제사가 예금주를 주지 않으면(KCP) 설정한 당사 이름을 예금주로 적는다")
+    void virtualAccountWithoutHolder() throws Exception {
+        Order order = createOrder("VIRTUAL_ACCOUNT", null);
+        given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(
+            PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
+            2_690_000,
+            new PaymentGateway.VirtualAccount("기업은행", "12345678901234", null, LocalDateTime.now().withHour(23).withMinute(59)),
+            List.of()));
+
+        confirm(order.id())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.virtualAccount.holder").value("성원종합주방"));
+    }
+
+    @Test
     @DisplayName("결제가 끝나지 않았으면 400 PAYMENT_NOT_COMPLETED 이고 주문은 그대로다")
     void notPaid() throws Exception {
         Order order = createOrder("CARD", null);
