@@ -409,7 +409,7 @@ public class OrderDto {
     /** 직원 [주문 취소]. 계좌 입금으로 낸 주문은 고객에게 전화로 받은 환불 계좌가 필요하다 */
     public record StaffCancelRequest(
             @NotNull Integer version,
-            @NotBlank(message = "취소 사유를 입력해 주세요.") @Size(max = 100, message = "취소 사유는 100자 이하입니다.") String reason,
+            @NotBlank(message = "취소 사유를 입력해 주세요.") @Size(max = 500, message = "취소 사유는 500자 이하입니다.") String reason,
             @Valid RefundAccountRequest refundAccount) {
     }
 
@@ -494,7 +494,7 @@ public class OrderDto {
 
     /** 반품·교환 [거절] */
     public record ClaimRejectRequest(
-            @NotBlank(message = "거절 사유를 입력해 주세요.") @Size(max = 100, message = "거절 사유는 100자 이하입니다.") String reason) {
+            @NotBlank(message = "거절 사유를 입력해 주세요.") @Size(max = 500, message = "거절 사유는 500자 이하입니다.") String reason) {
     }
 
     /** 반품·교환 관리 한 줄 */

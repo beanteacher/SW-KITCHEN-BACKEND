@@ -124,7 +124,7 @@ public class SalesOrder {
     private LocalDateTime deliveredAt;
 
     // 직원 취소만
-    @Column(length = 200)
+    @Column(length = 500)
     private String cancelReason;
 
     @ManyToOne(fetch = FetchType.LAZY)

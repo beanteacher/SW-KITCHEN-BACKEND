@@ -58,7 +58,7 @@ public class SalesOrderClaim {
     @Column(nullable = false, length = 10)
     private ClaimStatus status;
 
-    @Column(length = 200)
+    @Column(length = 500)
     private String rejectReason;
 
     @ManyToOne(fetch = FetchType.LAZY)
