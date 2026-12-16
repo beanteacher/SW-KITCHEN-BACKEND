@@ -107,7 +107,7 @@ class OrderDeadlineJobTest {
     }
 
     @Test
-    @DisplayName("입금 기한이 지난 주문은 가상계좌를 닫고 주문 취소가 되며 상태 기록이 남는다")
+    @DisplayName("입금 기한이 지난 주문은 가상계좌를 닫고 사유 \"미입금 자동 취소\"로 주문 취소가 되며 상태 기록이 남는다")
     void cancelOverdueDeposit() {
         SalesOrder order = order("pay-1", LocalDateTime.now().plusMinutes(5));
         order.awaitDeposit("20261214-0001", "국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().minusSeconds(1));
@@ -118,6 +118,8 @@ class OrderDeadlineJobTest {
 
         verify(paymentGateway).closeVirtualAccount("pay-1");
         assertThat(status(order)).isEqualTo("CANCELED");
+        assertThat(jdbc.queryForObject("SELECT cancel_reason FROM sales_order WHERE id = ?", String.class, order.getId()))
+            .isEqualTo("미입금 자동 취소");
         assertThat(reserved()).isZero();
         assertThat(jdbc.queryForList("SELECT status FROM sales_order_status_history", String.class)).containsExactly("CANCELED");
     }

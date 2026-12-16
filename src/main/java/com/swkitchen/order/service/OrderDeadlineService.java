@@ -23,6 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class OrderDeadlineService {
 
+    // 입금 기한이 지나 저절로 취소한 주문의 사유. 취소한 사람은 비워 둔다 (고객·직원 취소와 나뉜다)
+    static final String UNPAID_CANCEL_REASON = "미입금 자동 취소";
+
     private final SalesOrderRepository orderRepository;
     private final SalesOrderItemRepository itemRepository;
     private final SalesOrderStatusHistoryRepository historyRepository;
@@ -49,7 +52,7 @@ public class OrderDeadlineService {
             case PAYMENT_PENDING -> order.expire();
             case AWAITING_DEPOSIT -> {
                 paymentGateway.closeVirtualAccount(order.getPortonePaymentId());
-                order.cancel(null, null, now);
+                order.cancel(null, UNPAID_CANCEL_REASON, now);
                 historyRepository.save(SalesOrderStatusHistory.of(order, null, now));
             }
             default -> {

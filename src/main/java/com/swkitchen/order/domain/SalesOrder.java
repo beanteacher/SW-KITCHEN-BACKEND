@@ -271,7 +271,7 @@ public class SalesOrder {
         this.deliveredAt = deliveredAt;
     }
 
-    /** 직원 취소면 사유와 직원을 남긴다. 고객 취소·입금 기한 지남은 둘 다 비운다 */
+    /** 직원 취소면 사유와 직원을 남긴다. 고객 취소는 둘 다 비우고, 입금 기한 지남은 사유만 남긴다 */
     public void cancel(Account staff, String reason, LocalDateTime canceledAt) {
         this.status = OrderStatus.CANCELED;
         this.canceledBy = staff;
