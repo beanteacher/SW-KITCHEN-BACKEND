@@ -17,6 +17,8 @@ decorator:
 # CI 도 늘 같은 가짜 값이라 로컬의 테스트 본인확인은 모두 같은 사람으로 본다. 운영은 꺼져 있어 빈 칸이 있으면 실패한다
 portone:
   fill-simulator-blanks: true
+  # E2E 를 돌릴 때만 E2E_FAKE_PAYMENT=true 로 켠다. 켜면 결제 창 없이 결제가 끝난 것으로 보는 가짜 결제사를 쓴다 (평소엔 진짜 KCP 테스트)
+  fake-payment: ${E2E_FAKE_PAYMENT:false}
 
 security:
   # Safari 는 http://localhost 에서 Secure 쿠키를 저장하지 않는다. 운영(https)은 기본값(켬)을 쓴다
