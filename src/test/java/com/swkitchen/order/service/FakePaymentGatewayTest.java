@@ -51,8 +51,20 @@ class FakePaymentGatewayTest {
         assertThat(paymentGateway.cancel("pay-card", 890_000, "테스트").status()).isEqualTo(PaymentGateway.CancelStatus.SUCCEEDED);
     }
 
-    private void order(Account customer, String paymentId, PaymentMethod method) {
-        orderRepository.save(SalesOrder.create(
+    @Test
+    @DisplayName("계좌 입금은 입금한 것으로 표시한 뒤부터 결제 완료로 답한다")
+    void depositTurnsVirtualAccountPaid() {
+        Account kim = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
+        SalesOrder order = order(kim, "pay-va", PaymentMethod.VIRTUAL_ACCOUNT);
+        FakePaymentGateway fake = (FakePaymentGateway) paymentGateway;
+
+        assertThat(fake.fetch("pay-va").status()).isEqualTo(PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED);
+        assertThat(fake.deposit(order.getId())).isEqualTo("pay-va");
+        assertThat(fake.fetch("pay-va").status()).isEqualTo(PaymentGateway.Status.PAID);
+    }
+
+    private SalesOrder order(Account customer, String paymentId, PaymentMethod method) {
+        return orderRepository.save(SalesOrder.create(
             customer,
             "01099998888",
             null,
