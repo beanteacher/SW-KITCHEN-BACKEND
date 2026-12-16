@@ -204,11 +204,14 @@ public class EstimateService {
     }
 
     // 휴대폰 번호는 누가 맡은 뒤에만 보인다. 소셜로만 가입해 본인확인 정보가 없는 고객은 비어 있다
+    // 주문이 된 견적은 주문을 처리하는 모든 직원이 주문 상세 [견적서 조회]로 읽는다 (주문에는 담당자가 없다)
     @Transactional(readOnly = true)
     public EstimateDto.AdminResponse getAdmin(Long staffId, Long id) {
         EstimateRequest request = requestRepository.findById(id)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
-        checkVisible(staffId, request);
+        if (!orderRepository.existsByEstimateRequestIdAndStatusNotIn(id, OrderStatus.HIDDEN)) {
+            checkVisible(staffId, request);
+        }
 
         return adminResponse(request);
     }

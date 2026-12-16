@@ -41,6 +41,10 @@ import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Price;
@@ -111,6 +115,9 @@ class AdminEstimateControllerTest {
 
     @Autowired
     ProductOptionRepository optionRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
 
     @Autowired
     JwtProvider jwtProvider;
@@ -319,6 +326,34 @@ class AdminEstimateControllerTest {
         mvc.perform(get("/api/v1/admin/estimate/{id}", 999_999L).cookie(accessToken(x)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("주문이 된 견적은 맡지 않은 담당자도 주문 상세에서 읽는다. 결제 창만 열린 시도는 주문으로 보지 않는다")
+    void orderedEstimateVisibleToAllStaff() throws Exception {
+        EstimateRequest request = requestRepository.findById(xs.getId()).orElseThrow();
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            kim,
+            "01099998888",
+            request,
+            Recipient.of("김주방", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            1_000_000,
+            PaymentMethod.CARD,
+            "pay-ordered-estimate",
+            LocalDateTime.now().plusMinutes(10)));
+        em.flush();
+
+        detail(xs, y)
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
+
+        order.pay("20261216-0001", LocalDateTime.now());
+        em.flush();
+
+        detail(xs, y)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(xs.getId()));
     }
 
     @Test

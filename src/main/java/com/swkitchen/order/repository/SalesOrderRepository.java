@@ -22,6 +22,9 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long>, S
 
     Optional<SalesOrder> findByIdAndCustomerId(Long id, Long customerId);
 
+    // 직원에게 보이는 주문(결제 창·시간이 지난 시도 빼고)이 된 견적인지
+    boolean existsByEstimateRequestIdAndStatusNotIn(Long estimateRequestId, Collection<OrderStatus> hidden);
+
     // 주문 내역: 고객에게 보이는 주문만 최신순 (결제 창이 열렸거나 시간이 지난 시도는 빼고)
     Page<SalesOrder> findByCustomerIdAndStatusNotInOrderByCreatedAtDescIdDesc(Long customerId, Collection<OrderStatus> hidden, Pageable pageable);
 
