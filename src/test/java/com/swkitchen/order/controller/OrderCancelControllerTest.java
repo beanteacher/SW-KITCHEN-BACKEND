@@ -47,9 +47,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -242,15 +246,41 @@ class OrderCancelControllerTest {
             .andExpect(jsonPath("$.code").value("ORDER_NOT_FOUND"));
     }
 
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("refundAccountCases")
+    @DisplayName("칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다. 주문은 그대로다")
+    void validation(String field, String json, String message) throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT);
+        String body = "{\"version\": %d, %s}".formatted(order.getVersion(), ACCOUNT);
+
+        CartOrderControllerTest.expectFieldError(cancel(order, CartOrderControllerTest.withField(body, field, json)), field, message);
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("PAID");
+    }
+
+    /** 주문 취소·반품 신청·직원 취소가 같이 쓰는 환불 계좌 칸 */
+    static Stream<Arguments> refundAccountCases() {
+        return Stream.of(
+            Arguments.of("version", "null", null),
+            Arguments.of("refundAccount.bankCode", account("null", "\"12345678901234\"", "\"김주방\""), "은행을 골라 주세요."),
+            Arguments.of("refundAccount.accountNo", account("\"KOOKMIN\"", "null", "\"김주방\""), "계좌 번호를 입력해 주세요."),
+            Arguments.of("refundAccount.accountNo", account("\"KOOKMIN\"", "\"123-456\"", "\"김주방\""), "계좌 번호는 숫자만 20자까지 입력해 주세요."),
+            Arguments.of("refundAccount.accountNo", account("\"KOOKMIN\"", "\"%s\"".formatted("1".repeat(21)), "\"김주방\""), "계좌 번호는 숫자만 20자까지 입력해 주세요."),
+            Arguments.of("refundAccount.holder", account("\"KOOKMIN\"", "\"12345678901234\"", "\" \""), "예금주를 입력해 주세요."),
+            Arguments.of("refundAccount.holder", account("\"KOOKMIN\"", "\"12345678901234\"", "\"%s\"".formatted("가".repeat(21))), "예금주는 20자 이하입니다."));
+    }
+
     @Test
-    @DisplayName("환불 계좌 번호에 숫자 말고 다른 글자가 있으면 400 VALIDATION_ERROR")
-    void invalidAccount() throws Exception {
+    @DisplayName("계좌 번호 20자리·예금주 20자는 받는다")
+    void accountBoundary() throws Exception {
         SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT);
 
-        cancel(order, "{\"version\": %d, \"refundAccount\": { \"bankCode\": \"KOOKMIN\", \"accountNo\": \"123-456\", \"holder\": \"김주방\" }}"
-                .formatted(order.getVersion()))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("refundAccount.accountNo"));
+        cancel(order, "{\"version\": %d, \"refundAccount\": %s}".formatted(order.getVersion(),
+                account("\"KOOKMIN\"", "\"%s\"".formatted("1".repeat(20)), "\"%s\"".formatted("가".repeat(20)))))
+            .andExpect(status().isOk());
+    }
+
+    static String account(String bankCode, String accountNo, String holder) {
+        return "{\"bankCode\": %s, \"accountNo\": %s, \"holder\": %s}".formatted(bankCode, accountNo, holder);
     }
 
     @Test

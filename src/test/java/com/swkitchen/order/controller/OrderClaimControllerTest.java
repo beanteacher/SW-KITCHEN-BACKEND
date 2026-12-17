@@ -47,9 +47,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -239,15 +243,42 @@ class OrderClaimControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value("주문제작품은 반품·교환할 수 없습니다"));
     }
 
-    @Test
-    @DisplayName("반품 안내를 확인하지 않으면 400 VALIDATION_ERROR (noticeAgreed)")
-    void noticeNotAgreed() throws Exception {
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("claimCases")
+    @DisplayName("칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다. 신청은 남지 않는다")
+    void validation(String field, String json, String message) throws Exception {
         SalesOrder order = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusDays(1));
+        Long itemId = order.getItems().get(0).getId();
+        String body = CartOrderControllerTest.withField(body("RETURN", true, item(itemId, 1), null), field, json.replace("ITEM_ID", itemId.toString()));
 
-        claim(order, body("RETURN", false, item(order.getItems().get(0).getId(), 1), null))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-            .andExpect(jsonPath("$.errors[0].field").value("noticeAgreed"));
+        CartOrderControllerTest.expectFieldError(claim(order, body), field, message);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_claim", Integer.class)).isZero();
+    }
+
+    /** 문구가 null 이면 기본 문구라 칸만 본다. ITEM_ID 는 그 주문의 품목 id 로 바꾼다 */
+    static Stream<Arguments> claimCases() {
+        return Stream.of(
+            Arguments.of("claimType", "null", "반품·교환을 골라 주세요."),
+            Arguments.of("reasonType", "null", "사유를 선택해 주세요."),
+            Arguments.of("reasonDetail", "\" \"", "설명을 입력해 주세요."),
+            Arguments.of("reasonDetail", "\"%s\"".formatted("가".repeat(1001)), "설명은 1,000자 이하입니다."),
+            Arguments.of("noticeAgreed", "false", "안내를 확인하고 체크해 주세요."),
+            Arguments.of("items", "[]", "반품할 상품을 선택해 주세요."),
+            Arguments.of("items", "null", "반품할 상품을 선택해 주세요."),
+            Arguments.of("items[0]", "[null]", null),
+            Arguments.of("items[0].orderItemId", "[{\"orderItemId\": null, \"quantity\": 1}]", null),
+            Arguments.of("items[0].quantity", "[{\"orderItemId\": ITEM_ID, \"quantity\": null}]", null),
+            Arguments.of("items[0].quantity", "[{\"orderItemId\": ITEM_ID, \"quantity\": 0}]", "수량은 1개 이상입니다."));
+    }
+
+    @Test
+    @DisplayName("설명은 1,000자까지 받는다")
+    void reasonDetailBoundary() throws Exception {
+        SalesOrder order = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusDays(1));
+        String body = CartOrderControllerTest.withField(
+            body("EXCHANGE", true, item(order.getItems().get(0).getId(), 1), null), "reasonDetail", "\"%s\"".formatted("가".repeat(1000)));
+
+        claim(order, body).andExpect(status().isCreated());
     }
 
     @Test
