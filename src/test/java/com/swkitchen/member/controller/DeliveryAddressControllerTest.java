@@ -2,7 +2,7 @@ package com.swkitchen.member.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
-import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.common.security.JwtProvider;
@@ -17,9 +19,13 @@ import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
 import jakarta.servlet.http.Cookie;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 class DeliveryAddressControllerTest {
 
     static final String URL = "/api/v1/member/me/delivery-address";
+    static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
     MockMvc mvc;
@@ -150,17 +157,70 @@ class DeliveryAddressControllerTest {
     }
 
     @Test
-    @DisplayName("배송지 이름·받는 사람·번호 형식을 검사한다. 로그인하지 않으면 401, 직원은 403")
-    void validationAndAccess() throws Exception {
-        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("", "0101234", false)).cookie(accessToken(kim)))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[*].field").value(containsInAnyOrder("label", "recipientPhone")));
-        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body("가".repeat(31), "01012345678", false)).cookie(accessToken(kim)))
-            .andExpect(status().isBadRequest());
+    @DisplayName("글자 수 끝값과 10자리 휴대폰 번호는 등록·수정 모두 통과한다")
+    void boundary() throws Exception {
+        String body = """
+            {"label":"%s","recipientName":"%s","recipientPhone":"0111234567","zipCode":"12773","address":"%s","addressDetail":"%s"}
+            """.formatted("가".repeat(30), "가".repeat(20), "가".repeat(200), "가".repeat(50));
 
+        mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body).cookie(accessToken(kim)))
+            .andExpect(status().isCreated());
+        Long id = idOf(mvc.perform(get(URL).cookie(accessToken(kim))), 0);
+        mvc.perform(put(URL + "/" + id).contentType(MediaType.APPLICATION_JSON).content(body).cookie(accessToken(kim)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[0].recipientPhone").value("0111234567"));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("fieldCases")
+    @DisplayName("칸이 틀리면 등록·수정 모두 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void validation(String field, String json, String message) throws Exception {
+        String body = withField(body("본사", "01012345678", false), field, json);
+        expectFieldError(mvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body).cookie(accessToken(kim))), field, message);
+
+        Long id = idOf(create(kim, "본사", false), 0);
+        expectFieldError(mvc.perform(put(URL + "/" + id).contentType(MediaType.APPLICATION_JSON).content(body).cookie(accessToken(kim))), field, message);
+    }
+
+    static Stream<Arguments> fieldCases() {
+        return Stream.of(
+            Arguments.of("label", "\" \"", "배송지 이름을 입력해 주세요."),
+            Arguments.of("label", text(31), "배송지 이름은 30자 이하입니다."),
+            Arguments.of("recipientName", "\" \"", "받는 사람을 입력해 주세요."),
+            Arguments.of("recipientName", text(21), "받는 사람은 20자 이하입니다."),
+            Arguments.of("recipientPhone", "null", "휴대폰 번호를 입력해 주세요."),
+            Arguments.of("recipientPhone", "\"0101234\"", "휴대폰 번호 형식이 맞지 않습니다."),
+            Arguments.of("zipCode", "null", "주소를 검색해 주세요."),
+            Arguments.of("zipCode", "\"1277\"", "우편번호 형식이 맞지 않습니다."),
+            Arguments.of("address", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("address", text(201), "주소는 200자 이하입니다."),
+            Arguments.of("addressDetail", "\" \"", "상세 주소를 입력해 주세요."),
+            Arguments.of("addressDetail", text(51), "상세 주소는 50자 이하입니다."));
+    }
+
+    @Test
+    @DisplayName("로그인하지 않으면 401, 직원은 403")
+    void access() throws Exception {
         mvc.perform(get(URL)).andExpect(status().isUnauthorized());
         Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
         mvc.perform(get(URL).cookie(accessToken(staff))).andExpect(status().isForbidden());
+    }
+
+    /** 요청 본문의 한 칸을 json 값으로 바꾼다 */
+    private static String withField(String body, String field, String json) throws Exception {
+        ObjectNode node = (ObjectNode) JSON.readTree(body);
+        node.set(field, JSON.readTree(json));
+        return node.toString();
+    }
+
+    private static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+        result.andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.errors[?(@.field == '%s')].message".formatted(field)).value(hasItem(message)));
+    }
+
+    private static String text(int length) {
+        return "\"" + "가".repeat(length) + "\"";
     }
 
     private ResultActions create(Account account, String label, boolean isDefault) throws Exception {
