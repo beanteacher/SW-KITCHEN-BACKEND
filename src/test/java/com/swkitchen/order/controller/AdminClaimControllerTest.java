@@ -256,6 +256,17 @@ class AdminClaimControllerTest {
         verifyNoInteractions(paymentGateway);
     }
 
+    @Test
+    @DisplayName("거절 사유는 500자까지 받고, 넘으면 400 VALIDATION_ERROR 와 문구")
+    void rejectReasonLength() throws Exception {
+        SalesOrderClaim claim = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.RETURN, null, 1);
+        em.flush();
+        em.clear();
+
+        CartOrderControllerTest.expectFieldError(reject(claim, "가".repeat(501)), "reason", "거절 사유는 500자 이하입니다.");
+        reject(claim, "가".repeat(500)).andExpect(status().isOk());
+    }
+
     private ResultActions approve(SalesOrderClaim claim) throws Exception {
         return mvc.perform(post("/api/v1/admin/order-claim/" + claim.getId() + "/approve").cookie(accessToken()));
     }

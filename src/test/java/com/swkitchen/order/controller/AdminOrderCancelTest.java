@@ -49,9 +49,13 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -229,6 +233,42 @@ class AdminOrderCancelTest {
         cancel(order, version(order), "고객 요청", "")
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ORDER_NOT_CANCELABLE"));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("cancelCases")
+    @DisplayName("칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다. 주문은 그대로다")
+    void validation(String field, String json, String message) throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT, null);
+        em.clear();
+        String body = "{ \"version\": %d, \"reason\": \"재고 착오\"%s }".formatted(version(order), ACCOUNT);
+
+        CartOrderControllerTest.expectFieldError(
+            mvc.perform(post("/api/v1/admin/order/" + order.getId() + "/cancel")
+                .cookie(new Cookie("access_token", jwtProvider.createAccessToken(staff.getId(), staff.getRole())))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(CartOrderControllerTest.withField(body, field, json))),
+            field,
+            message);
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("PAID");
+    }
+
+    /** 환불 계좌 칸은 고객 취소와 같은 묶음을 쓴다 */
+    static Stream<Arguments> cancelCases() {
+        return Stream.concat(
+            Stream.of(
+                Arguments.of("reason", "\" \"", "취소 사유를 입력해 주세요."),
+                Arguments.of("reason", "\"%s\"".formatted("가".repeat(501)), "취소 사유는 500자 이하입니다.")),
+            OrderCancelControllerTest.refundAccountCases());
+    }
+
+    @Test
+    @DisplayName("취소 사유 500자는 받는다")
+    void reasonBoundary() throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT, null);
+        em.clear();
+
+        cancel(order, version(order), "가".repeat(500), ACCOUNT).andExpect(status().isOk());
     }
 
     private ResultActions cancel(SalesOrder order, int version, String reason, String refundAccount) throws Exception {

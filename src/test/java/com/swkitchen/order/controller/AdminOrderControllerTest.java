@@ -42,9 +42,15 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -297,6 +303,79 @@ class AdminOrderControllerTest {
         assertThat(jdbc.queryForList("SELECT CONCAT(status, ':', COALESCE(completed_source, '-'), ':', COALESCE(refund_holder, '-')) FROM sales_order_refund ORDER BY id", String.class))
             .containsExactly("DONE:STAFF:-", "DONE:STAFF:-", "PENDING:-:-");
         assertThat(jdbc.queryForObject("SELECT completed_by_account_id FROM sales_order_refund WHERE id = ?", Long.class, first.getId())).isEqualTo(staff.getId());
+    }
+
+    @ParameterizedTest(name = "{0} {1} = {2}")
+    @MethodSource("bodyCases")
+    @DisplayName("배송 준비·운송장·배송 완료·환불 완료 요청의 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void validation(String action, String field, String json, String message) throws Exception {
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        String base = switch (action) {
+            case "ready" -> "{\"version\":1,\"deliveryMethod\":\"DIRECT\"}";
+            case "tracking" -> "{\"version\":1,\"courier\":\"CJ대한통운\",\"trackingNo\":\"684912345678\"}";
+            case "deliver" -> "{\"version\":1}";
+            default -> "{\"refundIds\":[1]}";
+        };
+        String body = CartOrderControllerTest.withField(base, field, json);
+        ResultActions result = switch (action) {
+            case "tracking" -> mvc.perform(put("/api/v1/admin/order/" + order.getId() + "/tracking")
+                .cookie(accessToken(staff))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+            case "refund" -> post("/api/v1/admin/order/refund/complete", body);
+            default -> post(order, action, body);
+        };
+
+        CartOrderControllerTest.expectFieldError(result, field, message);
+    }
+
+    /** 문구가 null 이면 기본 문구라 칸만 본다 */
+    static Stream<Arguments> bodyCases() {
+        String ids101 = IntStream.rangeClosed(1, 101).mapToObj(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        return Stream.of(
+            Arguments.of("ready", "version", "null", null),
+            Arguments.of("ready", "deliveryMethod", "null", "배송 방법을 골라 주세요."),
+            Arguments.of("tracking", "version", "null", null),
+            Arguments.of("tracking", "courier", "\" \"", "택배사를 골라 주세요."),
+            Arguments.of("tracking", "courier", "\"%s\"".formatted("가".repeat(21)), "택배사를 골라 주세요."),
+            Arguments.of("tracking", "trackingNo", "null", "운송장 번호를 숫자로 입력해 주세요."),
+            Arguments.of("tracking", "trackingNo", "\"abc\"", "운송장 번호를 숫자로 입력해 주세요."),
+            Arguments.of("tracking", "trackingNo", "\"%s\"".formatted("1".repeat(31)), "운송장 번호를 숫자로 입력해 주세요."),
+            Arguments.of("deliver", "version", "null", null),
+            Arguments.of("refund", "refundIds", "[]", "환불 완료할 건을 골라 주세요."),
+            Arguments.of("refund", "refundIds", "null", "환불 완료할 건을 골라 주세요."),
+            Arguments.of("refund", "refundIds", ids101, "한 번에 100건까지 고를 수 있습니다."),
+            Arguments.of("refund", "refundIds[0]", "[null]", null));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("searchCases")
+    @DisplayName("목록 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void searchValidation(String query, String field, String message) throws Exception {
+        CartOrderControllerTest.expectFieldError(search(query), field, message);
+    }
+
+    static Stream<Arguments> searchCases() {
+        return Stream.of(
+            Arguments.of("keyword=a", "status", "탭을 골라 주세요."),
+            Arguments.of("status=PAYMENT_PENDING", "visibleStatus", "탭을 골라 주세요."),
+            Arguments.of("status=PAID&keyword=" + "1".repeat(21), "keyword", "검색어는 20자 이하입니다."));
+    }
+
+    @Test
+    @DisplayName("검색어 20자, 택배사 20자, 운송장 번호 30자, 환불 완료 100건은 받는다")
+    void boundary() throws Exception {
+        search("status=PAID&keyword=" + "1".repeat(20)).andExpect(status().isOk());
+
+        SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
+        em.clear();
+        post(order, "ready", "{\"version\":1,\"deliveryMethod\":\"PARCEL\"}").andExpect(status().isOk());
+        tracking(order, 2, "가".repeat(20), "1".repeat(30))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.trackingNo").value("1".repeat(30)));
+
+        String ids100 = IntStream.rangeClosed(1, 100).mapToObj(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        post("/api/v1/admin/order/refund/complete", "{\"refundIds\":" + ids100 + "}").andExpect(status().isOk());
     }
 
     private ResultActions completeRefunds(Long... ids) throws Exception {
