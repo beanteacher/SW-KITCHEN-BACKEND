@@ -1,12 +1,15 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.cart.domain.Cart;
 import com.swkitchen.cart.domain.CartItem;
@@ -34,9 +37,15 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -54,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 class CartOrderControllerTest {
 
     static final LocalDateTime NOW = LocalDateTime.now();
+    static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
     MockMvc mvc;
@@ -244,6 +254,67 @@ class CartOrderControllerTest {
         order(kim, body("[]", 1, "CARD", null).replace("\"01012345678\"", "\"0101\""))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"cartCases", "recipientCases"})
+    @DisplayName("칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void validation(String field, String json, String message) throws Exception {
+        String body = body("[%d]".formatted(fridge.getId()), 3_600_000, "CARD", null);
+
+        expectFieldError(order(kim, withField(body, field, json)), field, message);
+    }
+
+    static Stream<Arguments> cartCases() {
+        String ids101 = IntStream.rangeClosed(1, 101).mapToObj(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        return Stream.of(
+            Arguments.of("optionIds", "[]", "주문할 상품을 골라 주세요."),
+            Arguments.of("optionIds", "null", "주문할 상품을 골라 주세요."),
+            Arguments.of("optionIds", ids101, "한 번에 100개까지 주문할 수 있습니다."),
+            Arguments.of("optionIds[0]", "[null]", null),
+            Arguments.of("expectedAmount", "null", null),
+            Arguments.of("expectedAmount", "0", null),
+            Arguments.of("saveAddress.label", "{\"label\":\" \",\"asDefault\":false}", "배송지 이름을 입력해 주세요."),
+            Arguments.of("saveAddress.label", "{\"label\":\"%s\",\"asDefault\":false}".formatted("가".repeat(31)), "배송지 이름은 30자 이하입니다."));
+    }
+
+    /** 장바구니 주문과 견적 주문이 같이 쓰는 결제 수단·받는 사람·배송지 칸 */
+    static Stream<Arguments> recipientCases() {
+        return Stream.of(
+            Arguments.of("paymentMethod", "null", "결제 수단을 골라 주세요."),
+            Arguments.of("recipientName", "\" \"", "받는 사람을 입력해 주세요."),
+            Arguments.of("recipientName", text(21), "받는 사람은 20자 이하입니다."),
+            Arguments.of("recipientPhone", "null", "휴대폰 번호를 입력해 주세요."),
+            Arguments.of("recipientPhone", "\"0212345678\"", "휴대폰 번호 형식이 맞지 않습니다."),
+            Arguments.of("zipCode", "null", "주소를 검색해 주세요."),
+            Arguments.of("zipCode", "\"1277\"", "우편번호 형식이 맞지 않습니다."),
+            Arguments.of("address", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("address", text(201), "주소는 200자 이하입니다."),
+            Arguments.of("addressDetail", "\" \"", "상세 주소를 입력해 주세요."),
+            Arguments.of("addressDetail", text(51), "상세 주소는 50자 이하입니다."),
+            Arguments.of("deliveryRequest", text(101), "배송 요청 사항은 100자 이하입니다."));
+    }
+
+    /** 요청 본문의 한 칸을 json 값으로 바꾼다. 칸 이름의 [0]·.label 은 오류에 나오는 이름이라 본문에서는 뗀다 */
+    static String withField(String body, String field, String json) throws Exception {
+        ObjectNode node = (ObjectNode) JSON.readTree(body);
+        node.set(field.replaceAll("[\\[.].*", ""), JSON.readTree(json));
+        return node.toString();
+    }
+
+    /** 문구가 없으면(기본 문구) 그 칸이 오류인 것만 본다 */
+    static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        String path = "$.errors[?(@.field == '%s')]".formatted(field);
+        if (message == null) {
+            result.andExpect(jsonPath(path).exists());
+        } else {
+            result.andExpect(jsonPath(path + ".message").value(hasItem(message)));
+        }
+    }
+
+    private static String text(int length) {
+        return "\"" + "가".repeat(length) + "\"";
     }
 
     private ResultActions order(Account account, String body) throws Exception {

@@ -50,9 +50,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -273,6 +277,21 @@ class EstimateOrderControllerTest {
 
         assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("EXPIRED");
         verifyNoInteractions(paymentGateway);
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"estimateCases", "com.swkitchen.order.controller.CartOrderControllerTest#recipientCases"})
+    @DisplayName("칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void validation(String field, String json, String message) throws Exception {
+        String body = CartOrderControllerTest.withField(body(QUOTED_AT), field, json);
+
+        CartOrderControllerTest.expectFieldError(order(kim, body), field, message);
+    }
+
+    static Stream<Arguments> estimateCases() {
+        return Stream.of(
+            Arguments.of("estimateRequestId", "null", null),
+            Arguments.of("basedOn", "null", null));
     }
 
     private ResultActions staffCancel() throws Exception {
