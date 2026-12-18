@@ -32,9 +32,13 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.util.Arrays;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -311,6 +315,59 @@ class CartControllerTest {
             .andExpect(cookie().maxAge("guest_cart", 0));
 
         assertThat(cartRepository.findByAccountId(staff.getId())).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("addCases")
+    @DisplayName("담기: 옵션·수량이 비었거나 1~99 밖이면 400 VALIDATION_ERROR 이고 그 칸을 알린다")
+    void addFieldValidation(String body, String field) throws Exception {
+        ResultActions result = mvc.perform(post("/api/v1/cart/item")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body.replace("OPTION_ID", fridge.getId().toString()))
+            .cookie(accessToken(customer)));
+
+        expectFieldError(result, field);
+    }
+
+    static Stream<Arguments> addCases() {
+        return Stream.of(
+            Arguments.of("{\"productOptionId\":null,\"quantity\":1}", "productOptionId"),
+            Arguments.of("{\"productOptionId\":OPTION_ID,\"quantity\":null}", "quantity"),
+            Arguments.of("{\"productOptionId\":OPTION_ID,\"quantity\":0}", "quantity"),
+            Arguments.of("{\"productOptionId\":OPTION_ID,\"quantity\":100}", "quantity"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("quantityCases")
+    @DisplayName("수량 변경: 수량이 비었거나 1~99 밖이면 400 VALIDATION_ERROR 이고 그 칸을 알린다")
+    void changeQtyFieldValidation(String body) throws Exception {
+        ResultActions result = mvc.perform(patch("/api/v1/cart/item/" + fridge.getId())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body)
+            .cookie(accessToken(customer)));
+
+        expectFieldError(result, "quantity");
+    }
+
+    static Stream<Arguments> quantityCases() {
+        return Stream.of(
+            Arguments.of("{\"quantity\":null}"),
+            Arguments.of("{\"quantity\":0}"),
+            Arguments.of("{\"quantity\":100}"));
+    }
+
+    @Test
+    @DisplayName("담기·수량 변경: 수량 1과 99는 칸 검사를 통과한다")
+    void quantityBoundary() throws Exception {
+        add(customer, null, fridge, 1).andExpect(status().isOk());
+        changeQty(customer, fridge, 99).andExpect(status().isOk());
+    }
+
+    /** 기본 문구라 문구는 보지 않고 그 칸이 오류인 것만 본다 */
+    static void expectFieldError(ResultActions result, String field) throws Exception {
+        result.andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.errors[?(@.field == '%s')]".formatted(field)).exists());
     }
 
     private ResultActions add(Account account, Cookie guest, ProductOption option, int quantity) throws Exception {
