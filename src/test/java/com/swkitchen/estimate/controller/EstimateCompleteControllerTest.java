@@ -1,6 +1,9 @@
 package com.swkitchen.estimate.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.expectFieldError;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.text;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.withField;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,9 +49,16 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -381,6 +391,82 @@ class EstimateCompleteControllerTest {
 
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
     /** 장바구니 주문 시도. 결제 대기 수량 합에 들어가는지만 보므로 상태만 맞춘다 */
+    @Test
+    @DisplayName("평수·글자 수·수량·단가·품목 줄 수 끝값은 받는다")
+    void completeBoundary() throws Exception {
+        String longCustom = "{\"itemType\": \"CUSTOM\", \"itemName\": %s, \"spec\": %s, \"quantity\": 999, \"unitPrice\": 0}"
+            .formatted(text(100), text(50));
+        String priceyCustom = "{\"itemType\": \"CUSTOM\", \"itemName\": \"맞춤 싱크대\", \"spec\": \"2400\", \"quantity\": 1, \"unitPrice\": 999999999}";
+        String rest = IntStream.range(0, 98)
+            .mapToObj(i -> "{\"itemType\": \"CUSTOM\", \"itemName\": \"선반 %d\", \"spec\": \"900\", \"quantity\": 1, \"unitPrice\": 0}".formatted(i))
+            .collect(Collectors.joining(","));
+        String body = body(null, "[" + longCustom + "," + priceyCustom + "," + rest + "]");
+        String[][] fields = {
+            {"storeArea", "9999.9"},
+            {"kitchenArea", "0.1"},
+            {"address", text(200)},
+            {"addressDetail", text(50)},
+            {"staffComment", text(2000)}
+        };
+        for (String[] field : fields) {
+            body = withField(body, field[0], field[1]);
+        }
+
+        complete(x, body)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.estimate.items.length()").value(100));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"completeCases", "itemCases"})
+    @DisplayName("견적서 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void completeValidation(String field, String json, String message) throws Exception {
+        String body = body(null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(fridge.getId()));
+
+        expectFieldError(complete(x, withField(body, field, json)), field, message);
+    }
+
+    static Stream<Arguments> completeCases() {
+        String items101 = "[" + String.join(",", Collections.nCopies(101, "{\"itemType\": \"CUSTOM\", \"itemName\": \"선반\", \"spec\": \"900\", \"quantity\": 1, \"unitPrice\": 0}")) + "]";
+        return Stream.of(
+            Arguments.of("storeArea", "null", "매장 평수를 입력해 주세요."),
+            Arguments.of("storeArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("kitchenArea", "null", "주방 평수를 입력해 주세요."),
+            Arguments.of("kitchenArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("gasType", "null", "가스 종류를 골라 주세요."),
+            Arguments.of("zipCode", "null", "주소를 검색해 주세요."),
+            Arguments.of("zipCode", "\"1234\"", "우편번호 형식이 맞지 않습니다."),
+            Arguments.of("address", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("address", text(201), "주소는 200자 이하입니다."),
+            Arguments.of("addressDetail", "\" \"", "상세 주소를 입력해 주세요."),
+            Arguments.of("addressDetail", text(51), "상세 주소는 50자 이하입니다."),
+            Arguments.of("staffComment", text(2001), "담당자 의견은 2,000자 이하입니다."),
+            Arguments.of("items", "null", "품목을 넣어 주세요."),
+            Arguments.of("items", "[]", "품목은 1~100줄입니다."),
+            Arguments.of("items", items101, "품목은 1~100줄입니다."),
+            Arguments.of("items[0]", "[null]", "품목을 넣어 주세요."));
+    }
+
+    // 품목 한 줄. 칸 이름은 items[0].{칸}
+    static Stream<Arguments> itemCases() {
+        String custom = "{\"itemType\": \"CUSTOM\", \"itemName\": %s, \"spec\": %s, \"quantity\": %s, \"unitPrice\": %s}";
+        return Stream.of(
+            Arguments.of("items[0].itemName", "[" + custom.formatted(text(101), "\"900\"", "1", "0") + "]", "품명은 100자 이하입니다."),
+            Arguments.of("items[0].spec", "[" + custom.formatted("\"선반\"", text(51), "1", "0") + "]", "규격은 50자 이하입니다."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "null", "0") + "]", "수량을 입력해 주세요."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "0", "0") + "]", "수량은 1~999입니다."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "1000", "0") + "]", "수량은 1~999입니다."),
+            Arguments.of("items[0].unitPrice", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "-1") + "]", "단가는 0~999,999,999원입니다."),
+            Arguments.of("items[0].unitPrice", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "1000000000") + "]", "단가는 0~999,999,999원입니다."),
+            Arguments.of("items[0].kindChosen", "[{\"quantity\": 1}]", "품목을 골라 주세요."),
+            Arguments.of("items[0].customFilled", "[" + custom.formatted("\"선반\"", "\" \"", "1", "0") + "]", "주문제작품은 품명·규격·단가를 입력해 주세요."),
+            Arguments.of("items[0].customFilled", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "null") + "]", "주문제작품은 품명·규격·단가를 입력해 주세요."));
+    }
+
     private void cartOrder(OrderStatus status, int quantity) {
         SalesOrder order = orderRepository.save(SalesOrder.create(
             accountRepository.getReferenceById(kim.getId()),
@@ -399,11 +485,15 @@ class EstimateCompleteControllerTest {
     }
 
     private ResultActions complete(Account account, String basedOn, String items) throws Exception {
+        return complete(account, body(basedOn, items));
+    }
+
+    private ResultActions complete(Account account, String body) throws Exception {
         em.flush();
         em.clear();
         ResultActions result = mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", request.getId())
             .contentType(MediaType.APPLICATION_JSON)
-            .content(body(basedOn, items))
+            .content(body)
             .cookie(accessToken(account)));
         em.flush();
         em.clear();

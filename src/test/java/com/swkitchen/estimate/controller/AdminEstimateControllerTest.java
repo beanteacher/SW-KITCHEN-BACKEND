@@ -1,5 +1,6 @@
 package com.swkitchen.estimate.controller;
 
+import static com.swkitchen.estimate.controller.EstimateControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
@@ -59,9 +60,13 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -523,6 +528,55 @@ class AdminEstimateControllerTest {
         assertThat(privacyAuditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getUserId, PrivacyAuditLog::getPath)
             .contains(tuple("staff01", "/api/v1/admin/estimate"));
+    }
+
+    @Test
+    @DisplayName("검색어·시·도·시·군·구 20자와 같은 날 기간은 받는다")
+    void searchBoundary() throws Exception {
+        String twenty = "가".repeat(20);
+        String query = "keyword=%s&regionSido=%s&regionSigungu=%s".formatted(twenty, twenty, twenty);
+
+        search(x, "status=REQUESTED&" + query).andExpect(status().isOk());
+        all(query + "&from=2026-12-01&to=2026-12-01").andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("searchCases")
+    @DisplayName("탭 목록 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void searchValidation(String field, String query, String message) throws Exception {
+        expectFieldError(search(x, query), field, message);
+    }
+
+    static Stream<Arguments> searchCases() {
+        String long21 = "가".repeat(21);
+        return Stream.of(
+            Arguments.of("status", "keyword=김", "탭을 골라 주세요."),
+            Arguments.of("keyword", "status=REQUESTED&keyword=" + long21, "검색어는 20자 이하입니다."),
+            Arguments.of("regionSido", "status=REQUESTED&regionSido=" + long21, "시·도는 20자 이하입니다."),
+            Arguments.of("regionSigungu", "status=REQUESTED&regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("allCases")
+    @DisplayName("전체 견적 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void allValidation(String field, String query, String message) throws Exception {
+        expectFieldError(all(query), field, message);
+    }
+
+    static Stream<Arguments> allCases() {
+        String long21 = "가".repeat(21);
+        return Stream.of(
+            Arguments.of("keyword", "keyword=" + long21, "검색어는 20자 이하입니다."),
+            Arguments.of("regionSido", "regionSido=" + long21, "시·도는 20자 이하입니다."),
+            Arguments.of("regionSigungu", "regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."),
+            Arguments.of("regionSidoChosen", "regionSigungu=광주시", "시·도를 먼저 골라 주세요."),
+            Arguments.of("periodValid", "from=2026-12-02&to=2026-12-01", "요청 기간의 시작일이 끝날보다 늦습니다."));
+    }
+
+    @Test
+    @DisplayName("담당자를 고르지 않고 바꾸면 400 이다")
+    void changeStaffWithoutStaff() throws Exception {
+        expectFieldError(changeStaff(xs, admin, null), "staffId", "담당자를 골라 주세요.");
     }
 
     private ResultActions cancel(EstimateRequest request, Account account) throws Exception {

@@ -3,6 +3,7 @@ package com.swkitchen.estimate.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -13,10 +14,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jayway.jsonpath.JsonPath;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.common.storage.EstimateFileStorage;
+import com.swkitchen.common.validation.StorageKey;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
@@ -28,11 +32,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +61,10 @@ import org.springframework.transaction.annotation.Transactional;
 class EstimateControllerTest {
 
     static final byte[] PDF = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
+
+    static final ObjectMapper JSON = new ObjectMapper();
+
+    static final String FILE_KEY = "estimates/0b6f2c1e-3a4d-4e5f-8a9b-0c1d2e3f4a5b.pdf";
 
     @Autowired
     MockMvc mvc;
@@ -399,6 +412,136 @@ class EstimateControllerTest {
                 .file(new MockMultipartFile("file", "평면도.pdf", "application/pdf", PDF))
                 .cookie(accessToken(kim)))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("글자 수·평수·층 끝값은 받는다")
+    void createBoundary() throws Exception {
+        String body = body("NEW", "null", "true", null);
+        String[][] fields = {
+            {"storeName", text(30)},
+            {"mainMenu", text(100)},
+            {"address", text(200)},
+            {"addressDetail", text(50)},
+            {"regionSido", text(20)},
+            {"regionSigungu", text(20)},
+            {"floor", "\"B9\""},
+            {"storeArea", "9999.9"},
+            {"kitchenArea", "0.1"},
+            {"requirement", text(2000)},
+            {"contactTime", text(50)}
+        };
+        for (String[] field : fields) {
+            body = withField(body, field[0], field[1]);
+        }
+
+        request(kim, body).andExpect(status().isCreated());
+        request(kim, withField(body, "floor", "\"99\"")).andExpect(status().isCreated());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"sheetCases", "agreementCases"})
+    @DisplayName("요청서 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void createValidation(String field, String json, String message) throws Exception {
+        expectFieldError(request(kim, withField(body("NEW", "null", "true", null), field, json)), field, message);
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"sheetCases", "versionCases"})
+    @DisplayName("요청서 수정도 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void updateValidation(String field, String json, String message) throws Exception {
+        create(kim);
+        Long id = jdbc.queryForObject("SELECT id FROM estimate_request", Long.class);
+        String body = withField(withVersion(body("NEW", "null", "null", null), 0), field, json);
+
+        ResultActions result = mvc.perform(put("/api/v1/estimate/{id}", id)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body)
+            .cookie(accessToken(kim)));
+
+        expectFieldError(result, field, message);
+    }
+
+    static Stream<Arguments> sheetCases() {
+        String files11 = "[" + String.join(",", Collections.nCopies(11, "null")) + "]";
+        return Stream.of(
+            Arguments.of("businessType", "null", "업종을 골라 주세요."),
+            Arguments.of("storeState", "null", "가게 상태를 골라 주세요."),
+            Arguments.of("storeName", text(31), "가게 이름은 30자 이하입니다."),
+            Arguments.of("mainMenu", text(101), "주요 메뉴는 100자 이하입니다."),
+            Arguments.of("zipCode", "null", "주소를 검색해 주세요."),
+            Arguments.of("zipCode", "\"1234\"", "우편번호 형식이 맞지 않습니다."),
+            Arguments.of("address", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("address", text(201), "주소는 200자 이하입니다."),
+            Arguments.of("addressDetail", "\" \"", "상세 주소를 입력해 주세요."),
+            Arguments.of("addressDetail", text(51), "상세 주소는 50자 이하입니다."),
+            Arguments.of("regionSido", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("regionSido", text(21), "시·도는 20자 이하입니다."),
+            Arguments.of("regionSigungu", text(21), "시·군·구는 20자 이하입니다."),
+            Arguments.of("floor", "null", "층을 골라 주세요."),
+            Arguments.of("floor", "\"B10\"", "층은 지하 1~9층, 지상 1~99층입니다."),
+            Arguments.of("floor", "\"100\"", "층은 지하 1~9층, 지상 1~99층입니다."),
+            Arguments.of("floor", "\"0\"", "층은 지하 1~9층, 지상 1~99층입니다."),
+            Arguments.of("hasElevator", "null", "엘리베이터 이용 여부를 골라 주세요."),
+            Arguments.of("storeArea", "null", "매장 평수를 입력해 주세요."),
+            Arguments.of("storeArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("kitchenArea", "null", "주방 평수를 입력해 주세요."),
+            Arguments.of("kitchenArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("gasType", "null", "가스 종류를 골라 주세요."),
+            Arguments.of("requirement", "\" \"", "요구사항을 입력해 주세요."),
+            Arguments.of("requirement", text(2001), "요구사항은 2,000자 이하입니다."),
+            Arguments.of("contactTime", text(51), "연락 가능한 시간은 50자 이하입니다."),
+            Arguments.of("files", files11, "첨부는 10개까지입니다."),
+            Arguments.of("files[0]", "[null]", StorageKey.ATTACHMENT_MESSAGE),
+            Arguments.of("files[0].key", "[{\"key\": null, \"originalName\": \"평면도.pdf\"}]", StorageKey.ATTACHMENT_MESSAGE),
+            Arguments.of("files[0].key", "[{\"key\": \"estimates/a.exe\", \"originalName\": \"평면도.pdf\"}]", StorageKey.ATTACHMENT_MESSAGE),
+            Arguments.of("files[0].originalName", "[{\"key\": \"%s\", \"originalName\": \" \"}]".formatted(FILE_KEY), "파일 이름이 비었습니다."),
+            Arguments.of(
+                "files[0].originalName",
+                "[{\"key\": \"%s\", \"originalName\": %s}]".formatted(FILE_KEY, text(101)),
+                "파일 이름은 100자 이하입니다."));
+    }
+
+    static Stream<Arguments> agreementCases() {
+        return Stream.of(
+            Arguments.of("customAgreement", "null", "주문제작품 안내에 동의해 주세요."),
+            Arguments.of("customAgreement", "false", "주문제작품 안내에 동의해 주세요."));
+    }
+
+    static Stream<Arguments> versionCases() {
+        return Stream.of(Arguments.of("version", "null", "요청서를 다시 불러와 주세요."));
+    }
+
+    static String withField(String body, String field, String json) throws Exception {
+        ObjectNode node = (ObjectNode) JSON.readTree(body);
+        node.set(field.replaceAll("[\\[.].*", ""), JSON.readTree(json));
+        return node.toString();
+    }
+
+    /** 문구가 없으면(기본 문구) 그 칸이 오류인 것만 본다 */
+    static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        String path = "$.errors[?(@.field == '%s')]".formatted(field);
+        if (message == null) {
+            result.andExpect(jsonPath(path).exists());
+        } else {
+            result.andExpect(jsonPath(path + ".message").value(hasItem(message)));
+        }
+    }
+
+    static String text(int length) {
+        return "\"" + "가".repeat(length) + "\"";
+    }
+
+    private ResultActions request(Account account, String body) throws Exception {
+        return mvc.perform(post("/api/v1/estimate")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body)
+            .cookie(accessToken(account)));
     }
 
     private void create(Account account) throws Exception {
