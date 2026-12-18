@@ -1,5 +1,8 @@
 package com.swkitchen.member.controller;
 
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.withField;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.text;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -213,6 +216,24 @@ class MyPageControllerTest {
         withdraw(lee, null)
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
+    }
+
+    @Test
+    @DisplayName("마케팅 동의 값이 없으면 400 이고 그 문구를 알린다")
+    void marketingValidation() throws Exception {
+        ResultActions result = mvc.perform(patch("/api/v1/member/me/marketing")
+            .cookie(accessToken(kim))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"agreed\":null}"));
+
+        expectFieldError(result, "agreed", "동의 여부를 골라 주세요.");
+    }
+
+    @Test
+    @DisplayName("탈퇴 비밀번호가 72바이트를 넘으면 400 이고, 72바이트는 칸 검사를 통과한다")
+    void withdrawValidation() throws Exception {
+        expectFieldError(withdraw(kim, "가".repeat(25)), "password", "비밀번호가 너무 깁니다. (영문 72자, 한글 24자 이하)");
+        withdraw(kim, "가".repeat(24)).andExpect(jsonPath("$.code").value("PASSWORD_MISMATCH"));
     }
 
     private ResultActions changePassword(Account account, String current, String next) throws Exception {

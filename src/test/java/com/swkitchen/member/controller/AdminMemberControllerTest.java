@@ -94,12 +94,15 @@ class AdminMemberControllerTest {
     }
 
     @Test
-    @DisplayName("검색어가 20자를 넘으면 400 VALIDATION_ERROR")
+    @DisplayName("검색어가 20자를 넘으면 400 VALIDATION_ERROR 이고, 20자는 받는다")
     void keywordTooLong() throws Exception {
         mvc.perform(get("/api/v1/admin/member").param("keyword", "가".repeat(21)).cookie(accessToken(staff)))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-            .andExpect(jsonPath("$.errors[0].field").value("keyword"));
+            .andExpect(jsonPath("$.errors[0].field").value("keyword"))
+            .andExpect(jsonPath("$.errors[0].message").value("검색어는 20자 이하입니다."));
+        mvc.perform(get("/api/v1/admin/member").param("keyword", "가".repeat(20)).cookie(accessToken(staff)))
+            .andExpect(status().isOk());
     }
 
     @Test

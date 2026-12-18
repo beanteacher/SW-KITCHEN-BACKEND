@@ -207,19 +207,19 @@ class DeliveryAddressControllerTest {
     }
 
     /** 요청 본문의 한 칸을 json 값으로 바꾼다 */
-    private static String withField(String body, String field, String json) throws Exception {
+    static String withField(String body, String field, String json) throws Exception {
         ObjectNode node = (ObjectNode) JSON.readTree(body);
-        node.set(field, JSON.readTree(json));
+        node.set(field.replaceAll("[\\[.].*", ""), JSON.readTree(json));
         return node.toString();
     }
 
-    private static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+    static void expectFieldError(ResultActions result, String field, String message) throws Exception {
         result.andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
             .andExpect(jsonPath("$.errors[?(@.field == '%s')].message".formatted(field)).value(hasItem(message)));
     }
 
-    private static String text(int length) {
+    static String text(int length) {
         return "\"" + "가".repeat(length) + "\"";
     }
 

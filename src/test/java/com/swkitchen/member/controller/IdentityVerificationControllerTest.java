@@ -1,5 +1,8 @@
 package com.swkitchen.member.controller;
 
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.withField;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.text;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,8 +30,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -150,6 +157,32 @@ class IdentityVerificationControllerTest {
         assertThat((String) row.get("phone_enc")).doesNotContain("0101234");
         assertThat(row.get("ci_hash")).isEqualTo(CryptoUtil.sha256("ci-kim"));
         assertThat(accountIdentityRepository.findById(account.getId()).orElseThrow().getPhone()).isEqualTo("01012345678");
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("verifyCases")
+    @DisplayName("본인확인 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void verifyValidation(String field, String json, String message) throws Exception {
+        String body = "{\"identityVerificationId\":\"iv-1\",\"purpose\":\"SIGNUP\"}";
+
+        ResultActions result = mvc.perform(post("/api/v1/identity-verification")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(withField(body, field, json)));
+
+        expectFieldError(result, field, message);
+    }
+
+    static Stream<Arguments> verifyCases() {
+        return Stream.of(
+            Arguments.of("identityVerificationId", "\" \"", "본인확인 번호가 없습니다."),
+            Arguments.of("identityVerificationId", "\"%s\"".formatted("a".repeat(65)), "본인확인 번호가 올바르지 않습니다."),
+            Arguments.of("purpose", "null", "본인확인 목적이 없습니다."));
+    }
+
+    @Test
+    @DisplayName("본인확인 번호 64자는 칸 검사를 통과한다 (업체에 없어 IDENTITY_VERIFICATION_FAILED)")
+    void verifyIdBoundary() throws Exception {
+        verify("a".repeat(64), "SIGNUP").andExpect(jsonPath("$.code").value("IDENTITY_VERIFICATION_FAILED"));
     }
 
     private ResultActions verify(String id, String purpose) throws Exception {

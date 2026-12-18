@@ -1,5 +1,8 @@
 package com.swkitchen.member.controller;
 
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.withField;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.text;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -207,6 +210,30 @@ class SocialLoginControllerTest {
         mvc.perform(post("/api/v1/member/me/withdraw").cookie(access, reauth).contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isOk());
         assertThat(accountRepository.findById(lee.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("소셜 가입에 동의 항목이 없으면 400 이고 그 문구를 알린다")
+    void socialSignupValidation() throws Exception {
+        Cookie social = callback("kakao-new", "/").andReturn().getResponse().getCookie("social_signup");
+        Cookie verified = IdentityCookies.verify(mvc, identityVerifier, "ci-lee", "SIGNUP");
+
+        ResultActions result = mvc.perform(post("/api/v1/member/social")
+            .cookie(social, verified)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"agreements\":null}"));
+
+        expectFieldError(result, "agreements", "동의 항목을 확인해 주세요.");
+    }
+
+    @Test
+    @DisplayName("연결 비밀번호가 72자를 넘으면 400 이고, 72자는 칸 검사를 통과한다")
+    void linkValidation() throws Exception {
+        Cookie social = callback("kakao-kim", "/").andReturn().getResponse().getCookie("social_signup");
+        Cookie verified = IdentityCookies.verify(mvc, identityVerifier, "ci-kim", "SIGNUP");
+
+        expectFieldError(link(social, verified, "a".repeat(73)), "password", "비밀번호는 72자 이하입니다.");
+        link(social, verified, "a".repeat(72)).andExpect(jsonPath("$.code").value("PASSWORD_MISMATCH"));
     }
 
     private ResultActions callback(String providerUserId, String returnUrl) throws Exception {
