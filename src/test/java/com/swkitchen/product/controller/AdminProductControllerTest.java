@@ -181,7 +181,8 @@ class AdminProductControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value("값이 올바르지 않습니다."));
         search("keyword=" + "가".repeat(51))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("keyword"));
+            .andExpect(jsonPath("$.errors[0].field").value("keyword"))
+            .andExpect(jsonPath("$.errors[0].message").value("검색어는 50자 이하입니다."));
         mvc.perform(get("/api/v1/admin/product").cookie(accessToken(Role.CUSTOMER)))
             .andExpect(status().isForbidden());
     }
@@ -350,9 +351,12 @@ class AdminProductControllerTest {
 
         mvc.perform(delete("/api/v1/admin/product").cookie(accessToken(Role.STAFF)))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("ids"));
+            .andExpect(jsonPath("$.errors[0].field").value("ids"))
+            .andExpect(jsonPath("$.errors[0].message").value("삭제할 제품을 골라 주세요."));
         mvc.perform(delete("/api/v1/admin/product").param("ids", tooMany).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isBadRequest());
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors[0].field").value("ids"))
+            .andExpect(jsonPath("$.errors[0].message").value("한 번에 20개까지 삭제할 수 있습니다."));
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id))
             .andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id).cookie(accessToken(Role.CUSTOMER)))
