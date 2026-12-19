@@ -1,5 +1,6 @@
 package com.swkitchen.estimate.controller;
 
+import static com.swkitchen.estimate.controller.EstimateControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.contains;
@@ -41,6 +42,10 @@ import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Price;
@@ -55,9 +60,13 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -113,6 +122,9 @@ class AdminEstimateControllerTest {
     ProductOptionRepository optionRepository;
 
     @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
     JwtProvider jwtProvider;
 
     @Autowired
@@ -149,8 +161,8 @@ class AdminEstimateControllerTest {
         createdAt(xs, "2026-11-17 10:00:00");
         createdAt(ys, "2026-11-16 10:00:00");
         // 맡기 기능이 아직 없어 상태를 직접 바꾼다
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", x.getId(), xs.getId());
-        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_id = ? WHERE id = ?", y.getId(), ys.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", x.getId(), xs.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ASSIGNED', staff_account_id = ? WHERE id = ?", y.getId(), ys.getId());
         em.clear();
     }
 
@@ -252,9 +264,9 @@ class AdminEstimateControllerTest {
         assign(older, x)
             .andExpect(status().isOk());
 
-        assertThat(jdbc.queryForMap("SELECT status, staff_id, version, assigned_at IS NOT NULL AS assigned FROM estimate_request WHERE id = ?", older.getId()))
+        assertThat(jdbc.queryForMap("SELECT status, staff_account_id, version, assigned_at IS NOT NULL AS assigned FROM estimate_request WHERE id = ?", older.getId()))
             .containsEntry("status", "ASSIGNED")
-            .containsEntry("staff_id", x.getId())
+            .containsEntry("staff_account_id", x.getId())
             .containsEntry("version", 1)
             .containsEntry("assigned", 1L);
         search(x, "status=REQUESTED")
@@ -271,7 +283,7 @@ class AdminEstimateControllerTest {
         assign(older, y)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_ALREADY_ASSIGNED"));
-        assertThat(jdbc.queryForObject("SELECT staff_id FROM estimate_request WHERE id = ?", Long.class, older.getId())).isEqualTo(x.getId());
+        assertThat(jdbc.queryForObject("SELECT staff_account_id FROM estimate_request WHERE id = ?", Long.class, older.getId())).isEqualTo(x.getId());
 
         // 취소 기능은 고객 쪽에만 있어 상태를 직접 바꾼다
         jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", newer.getId());
@@ -319,6 +331,34 @@ class AdminEstimateControllerTest {
         mvc.perform(get("/api/v1/admin/estimate/{id}", 999_999L).cookie(accessToken(x)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+    }
+
+    @Test
+    @DisplayName("주문이 된 견적은 맡지 않은 담당자도 주문 상세에서 읽는다. 결제 창만 열린 시도는 주문으로 보지 않는다")
+    void orderedEstimateVisibleToAllStaff() throws Exception {
+        EstimateRequest request = requestRepository.findById(xs.getId()).orElseThrow();
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            kim,
+            "01099998888",
+            request,
+            Recipient.of("김주방", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            1_000_000,
+            PaymentMethod.CARD,
+            "pay-ordered-estimate",
+            LocalDateTime.now().plusMinutes(10)));
+        em.flush();
+
+        detail(xs, y)
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
+
+        order.pay("20261216-0001", LocalDateTime.now());
+        em.flush();
+
+        detail(xs, y)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.id").value(xs.getId()));
     }
 
     @Test
@@ -488,6 +528,55 @@ class AdminEstimateControllerTest {
         assertThat(privacyAuditLogRepository.findAll())
             .extracting(PrivacyAuditLog::getUserId, PrivacyAuditLog::getPath)
             .contains(tuple("staff01", "/api/v1/admin/estimate"));
+    }
+
+    @Test
+    @DisplayName("검색어·시·도·시·군·구 20자와 같은 날 기간은 받는다")
+    void searchBoundary() throws Exception {
+        String twenty = "가".repeat(20);
+        String query = "keyword=%s&regionSido=%s&regionSigungu=%s".formatted(twenty, twenty, twenty);
+
+        search(x, "status=REQUESTED&" + query).andExpect(status().isOk());
+        all(query + "&from=2026-12-01&to=2026-12-01").andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("searchCases")
+    @DisplayName("탭 목록 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void searchValidation(String field, String query, String message) throws Exception {
+        expectFieldError(search(x, query), field, message);
+    }
+
+    static Stream<Arguments> searchCases() {
+        String long21 = "가".repeat(21);
+        return Stream.of(
+            Arguments.of("status", "keyword=김", "탭을 골라 주세요."),
+            Arguments.of("keyword", "status=REQUESTED&keyword=" + long21, "검색어는 20자 이하입니다."),
+            Arguments.of("regionSido", "status=REQUESTED&regionSido=" + long21, "시·도는 20자 이하입니다."),
+            Arguments.of("regionSigungu", "status=REQUESTED&regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("allCases")
+    @DisplayName("전체 견적 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void allValidation(String field, String query, String message) throws Exception {
+        expectFieldError(all(query), field, message);
+    }
+
+    static Stream<Arguments> allCases() {
+        String long21 = "가".repeat(21);
+        return Stream.of(
+            Arguments.of("keyword", "keyword=" + long21, "검색어는 20자 이하입니다."),
+            Arguments.of("regionSido", "regionSido=" + long21, "시·도는 20자 이하입니다."),
+            Arguments.of("regionSigungu", "regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."),
+            Arguments.of("regionSidoChosen", "regionSigungu=광주시", "시·도를 먼저 골라 주세요."),
+            Arguments.of("periodValid", "from=2026-12-02&to=2026-12-01", "요청 기간의 시작일이 끝날보다 늦습니다."));
+    }
+
+    @Test
+    @DisplayName("담당자를 고르지 않고 바꾸면 400 이다")
+    void changeStaffWithoutStaff() throws Exception {
+        expectFieldError(changeStaff(xs, admin, null), "staffId", "담당자를 골라 주세요.");
     }
 
     private ResultActions cancel(EstimateRequest request, Account account) throws Exception {

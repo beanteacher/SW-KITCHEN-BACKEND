@@ -1,6 +1,8 @@
 package com.swkitchen.product.repository;
 
 import static com.swkitchen.category.domain.QCategory.category;
+import static com.swkitchen.order.domain.QSalesOrder.salesOrder;
+import static com.swkitchen.order.domain.QSalesOrderItem.salesOrderItem;
 import static com.swkitchen.product.domain.QProduct.product;
 import static com.swkitchen.product.domain.QProductOption.productOption;
 
@@ -14,11 +16,13 @@ import com.querydsl.jpa.JPAExpressions;
 import com.querydsl.jpa.JPQLSubQuery;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.swkitchen.common.repository.LikePattern;
+import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.product.domain.Material;
 import com.swkitchen.product.domain.Product;
 import com.swkitchen.product.domain.SalesType;
 import com.swkitchen.product.dto.ProductDto;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +32,9 @@ import org.springframework.data.domain.Pageable;
 
 @RequiredArgsConstructor
 public class ProductRepositoryImpl implements ProductRepositoryCustom {
+
+    /** 인기순은 이 기간의 판매 수량으로 센다 */
+    private static final int POPULAR_DAYS = 30;
 
     private final JPAQueryFactory queryFactory;
 
@@ -168,14 +175,29 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
         return product.materials.any().in(materials);
     }
 
-    /** 같은 값이면 신규 등록순. 가격순은 옵션 중 가장 낮은 판매가로 줄 세운다. 인기순은 주문 기능 전까지 신규 등록순이다 */
+    /** 같은 값이면 신규 등록순. 가격순은 옵션 중 가장 낮은 판매가로, 인기순은 최근 30일 판매 수량으로 줄 세운다 */
     private static OrderSpecifier<?>[] orderOf(ProductDto.OrderBy orderBy) {
         OrderSpecifier<Long> newest = product.id.desc();
         return switch (orderBy) {
-            case POPULAR, NEWEST -> new OrderSpecifier<?>[] {newest};
+            // 판매가 없으면 합이 null 이라 맨 뒤로 간다
+            case POPULAR -> new OrderSpecifier<?>[] {new OrderSpecifier<>(Order.DESC, recentSoldQty(), OrderSpecifier.NullHandling.NullsLast), newest};
+            case NEWEST -> new OrderSpecifier<?>[] {newest};
             case PRICE_ASC -> new OrderSpecifier<?>[] {new OrderSpecifier<>(Order.ASC, lowestSalePrice()), newest};
             case PRICE_DESC -> new OrderSpecifier<?>[] {new OrderSpecifier<>(Order.DESC, lowestSalePrice()), newest};
         };
+    }
+
+    /** 최근 30일에 결제가 끝난(취소 전) 주문의 판매 수량에서 반품 수량을 뺀 합 */
+    // ponytail: 목록마다 판매 줄을 더한다. 느려지면 제품에 30일 판매 수량 칸을 두고 하루 한 번 채운다
+    private static JPQLSubQuery<Integer> recentSoldQty() {
+        return JPAExpressions
+            .select(salesOrderItem.quantity.subtract(salesOrderItem.returnedQty).sumAggregate())
+            .from(salesOrderItem)
+            .join(salesOrderItem.order, salesOrder)
+            .where(
+                salesOrderItem.productOption.product.eq(product),
+                salesOrder.status.in(OrderStatus.SOLD),
+                salesOrder.paidAt.goe(LocalDateTime.now().minusDays(POPULAR_DAYS)));
     }
 
     private static JPQLSubQuery<Integer> lowestSalePrice() {

@@ -48,13 +48,13 @@ public enum ErrorCode {
     CATEGORY_IN_USE(HttpStatus.CONFLICT, "하위 분류나 제품이 연결된 분류는 삭제할 수 없습니다."),
     CATEGORY_ABBR_LOCKED(HttpStatus.CONFLICT, "제품이 연결된 분류는 약어를 바꿀 수 없습니다."),
     PRODUCT_NOT_FOUND(HttpStatus.NOT_FOUND, "제품을 찾을 수 없습니다."),
-    PRODUCT_IN_USE(HttpStatus.CONFLICT, "잡아 둔 수량이 있는 제품은 삭제할 수 없습니다."),
+    PRODUCT_IN_USE(HttpStatus.CONFLICT, "잡아 둔 수량이 있거나 주문·견적에 쓰인 제품은 삭제할 수 없습니다."),
     OPTION_NOT_IN_PRODUCT(HttpStatus.BAD_REQUEST, "이 제품의 옵션이 아닙니다."),
     OPTION_SIZE_DUPLICATE(HttpStatus.BAD_REQUEST, "같은 치수의 옵션이 있습니다."),
     SPEC_NAME_DUPLICATE(HttpStatus.BAD_REQUEST, "같은 이름의 사양이 있습니다."),
     // 지운 옵션 번호도 센다
     OPTION_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "한 제품의 옵션은 99개까지 만들 수 있습니다."),
-    OPTION_IN_USE(HttpStatus.CONFLICT, "잡아 둔 수량이 있는 옵션은 삭제할 수 없습니다."),
+    OPTION_IN_USE(HttpStatus.CONFLICT, "잡아 둔 수량이 있거나 주문·견적에 쓰인 옵션은 삭제할 수 없습니다."),
     STOCK_BELOW_RESERVED(HttpStatus.CONFLICT, "재고를 잡아 둔 수량보다 적게 바꿀 수 없습니다."),
     SALES_TYPE_CHANGE_NOT_ALLOWED(HttpStatus.CONFLICT, "판매 구분을 이렇게 바꿀 수 없습니다."),
     // 불러온 뒤 다른 담당자나 주문이 옵션을 바꿨다. 화면은 다시 불러온다
@@ -82,6 +82,54 @@ public enum ErrorCode {
     ESTIMATE_ITEM_NOT_IN_ESTIMATE(HttpStatus.BAD_REQUEST, "이 견적서의 품목이 아닙니다."),
     // 품목을 넣는 사이 제품 옵션이 지워졌다
     OPTION_NOT_FOUND(HttpStatus.BAD_REQUEST, "제품 옵션을 찾을 수 없습니다. 다시 골라 주세요."),
+    // 담당자·관리자 계정은 장바구니를 쓰지 않는다
+    CART_STAFF_NOT_ALLOWED(HttpStatus.FORBIDDEN, "직원 계정은 장바구니를 쓸 수 없습니다."),
+    // errors 의 quantity 에 "남은 수량 2" 또는 "99개까지 담을 수 있습니다" 를 담는다
+    CART_QTY_EXCEEDED(HttpStatus.CONFLICT, "담을 수 있는 수량을 넘었습니다."),
+    // 다른 창에서 그 사이 뺐다
+    CART_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "장바구니에 없는 상품입니다."),
+    // 다른 고객의 배송지도 같은 답을 줘서 있는지 알리지 않는다
+    ADDRESS_NOT_FOUND(HttpStatus.NOT_FOUND, "배송지를 찾을 수 없습니다."),
+    ADDRESS_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "배송지는 20개까지 저장할 수 있습니다."),
+    // 고른 옵션이 장바구니에 하나도 없다 (다른 창에서 이미 주문함)
+    ORDER_CART_EMPTY(HttpStatus.BAD_REQUEST, "주문할 상품이 장바구니에 없습니다. 장바구니를 다시 확인해 주세요."),
+    // errors 에 구매할 수 없게 된 품목 줄(optionIds[i])과 제품명을 담는다
+    ORDER_ITEM_UNAVAILABLE(HttpStatus.CONFLICT, "구매할 수 없는 상품이 있습니다."),
+    // 화면이 보여 준 합계와 지금 판매가로 계산한 합계가 다르다. 화면은 장바구니를 다시 불러온다
+    ORDER_AMOUNT_CHANGED(HttpStatus.CONFLICT, "주문서를 연 뒤 상품 가격이 바뀌었습니다. 장바구니에서 바뀐 금액을 확인하고 다시 주문해 주세요."),
+    // errors 에 모자란 품목 줄(optionIds[i])과 "남은 수량 1" 을 담는다
+    ORDER_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자란 상품이 있습니다."),
+    // 다른 고객의 주문이나 보이지 않는 결제 시도도 같은 답을 줘서 있는지 알리지 않는다
+    ORDER_NOT_FOUND(HttpStatus.NOT_FOUND, "주문을 찾을 수 없습니다."),
+    // 결제 창에서 취소했거나 결제가 실패했다. 주문은 그대로이고 결제 마감이 지나면 정리된다
+    PAYMENT_NOT_COMPLETED(HttpStatus.BAD_REQUEST, "결제가 끝나지 않았습니다."),
+    // 업체의 결제 금액이 주문 금액과 달라 결제를 취소했다
+    PAYMENT_AMOUNT_MISMATCH(HttpStatus.CONFLICT, "결제 금액이 주문 금액과 달라 결제를 취소했습니다. 다시 주문해 주세요."),
+    // 결제 마감이 지난 뒤 결제가 들어와 취소했다
+    ORDER_PAYMENT_EXPIRED(HttpStatus.CONFLICT, "결제 시간이 지나 취소했습니다. 다시 주문해 주세요."),
+    // 업체를 부르지 못했다. 주문은 바뀌지 않는다
+    PAYMENT_GATEWAY_ERROR(HttpStatus.BAD_GATEWAY, "결제 확인이 늦어지고 있습니다. 잠시 뒤 주문 내역에서 확인해 주세요."),
+    // 견적 완료가 아닌 견적, 또는 이미 입금을 기다리는 주문이 있는 견적의 [결제하기]
+    ESTIMATE_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 견적입니다."),
+    // 고객이 결제 창을 열었거나 입금을 기다리는 견적은 담당자가 견적서를 고칠 수 없다
+    ESTIMATE_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "고객이 결제 중인 견적이라 고칠 수 없습니다."),
+    // 고객: 견적 주문이거나 배송 준비가 끝난 주문. 직원: 배송 완료·이미 취소
+    ORDER_NOT_CANCELABLE(HttpStatus.CONFLICT, "지금은 주문을 취소할 수 없습니다."),
+    // 계좌 입금으로 낸 돈은 직원이 고객 계좌로 이체해 돌려준다
+    REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "환불받을 계좌를 입력해 주세요."),
+    // 화면을 연 뒤 다른 직원·고객·정리 작업이 주문을 먼저 바꿨다
+    ORDER_MODIFIED(HttpStatus.CONFLICT, "주문 상태가 바뀌었습니다. 다시 불러와 주세요."),
+    // 지금 상태에서 할 수 없는 배송 처리 (결제 완료가 아닌데 배송 준비 완료, 직접 배달인데 운송장 등록, 견적 주문을 택배로 등)
+    ORDER_STATUS_CHANGE_NOT_ALLOWED(HttpStatus.CONFLICT, "이 화면을 연 뒤 다른 사람이 주문 상태를 바꿨습니다. 아무것도 바꾸지 않았습니다."),
+    // 배송 완료가 아니거나 신청 기간이 지났다. 품목 문제(주문제작품·수량 초과)면 errors 에 items[i].quantity 와 남은 수량을 담는다
+    CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "배송 완료일부터 7일이 지나 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
+    // 배송 완료 전 주문(입금 대기~배송 중)이나 처리 중인 반품·교환 신청이 있다
+    WITHDRAW_ORDER_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 주문이 있어 탈퇴할 수 없습니다. 주문이 배송 완료되고 반품·교환 처리가 끝난 뒤 다시 시도해 주세요."),
+    CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "반품·교환 신청을 찾을 수 없습니다."),
+    // 다른 직원이 먼저 승인·거절했다. 화면은 목록을 새로 불러온다
+    CLAIM_ALREADY_PROCESSED(HttpStatus.CONFLICT, "다른 사람이 먼저 처리한 신청입니다."),
+    // 교환할 재고품·중고품의 보이는 수량이 신청 수량보다 적다
+    CLAIM_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자라 교환을 승인할 수 없습니다. 거절하고 고객에게 반품을 안내해 주세요."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

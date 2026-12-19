@@ -1,5 +1,8 @@
 package com.swkitchen.member.controller;
 
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.withField;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.text;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.expectFieldError;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -16,9 +19,13 @@ import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
 import jakarta.servlet.http.Cookie;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -207,6 +214,62 @@ class AdminStaffControllerTest {
     void unknownAdminPath() throws Exception {
         mvc.perform(get("/api/v1/admin/unknown").cookie(accessToken(admin)))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("만들기: 아이디 20자·이름 20자·비밀번호 72바이트·10자리 휴대폰 번호는 받는다")
+    void createBoundary() throws Exception {
+        create("""
+            { "userId": "%s", "name": "%s", "role": "ADMIN", "password": "%s", "phone": "0111234567" }
+            """.formatted("a".repeat(20), "가".repeat(20), "가".repeat(24)))
+            .andExpect(status().isCreated());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("createCases")
+    @DisplayName("만들기: 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void createValidation(String field, String json, String message) throws Exception {
+        String body = "{ \"userId\": \"staff3\", \"name\": \"김\", \"role\": \"STAFF\", \"password\": \"1\" }";
+
+        expectFieldError(create(withField(body, field, json)), field, message);
+    }
+
+    static Stream<Arguments> createCases() {
+        return Stream.of(
+            Arguments.of("userId", "\" \"", "아이디를 입력해 주세요."),
+            Arguments.of("userId", "\"abc\"", "아이디는 영문 소문자·숫자 4~20자입니다."),
+            Arguments.of("userId", "\"%s\"".formatted("a".repeat(21)), "아이디는 영문 소문자·숫자 4~20자입니다."),
+            Arguments.of("name", "\" \"", "이름을 입력해 주세요."),
+            Arguments.of("name", text(21), "이름은 20자 이하입니다."),
+            Arguments.of("role", "null", "역할을 골라 주세요."),
+            Arguments.of("password", "\"\"", "비밀번호를 입력해 주세요."),
+            Arguments.of("password", text(25), "비밀번호가 너무 깁니다. (영문 72자, 한글 24자 이하)"),
+            Arguments.of("phone", "\"0212345678\"", "휴대폰 번호는 01로 시작하는 숫자 10~11자리입니다."),
+            Arguments.of("phone", "\"010123456789\"", "휴대폰 번호는 01로 시작하는 숫자 10~11자리입니다."));
+    }
+
+    @Test
+    @DisplayName("고객 역할로 만들거나 바꾸면 400 이고, 바꿀 때 틀린 휴대폰 번호도 400 이다. 그 문구를 알린다")
+    void roleAndUpdateValidation() throws Exception {
+        String customer = "{ \"userId\": \"staff3\", \"name\": \"김\", \"role\": \"CUSTOMER\", \"password\": \"1\" }";
+        expectFieldError(create(customer), "staffRole", "직원 역할만 고를 수 있습니다.");
+        expectFieldError(update(staff.getId(), "{\"role\": \"CUSTOMER\"}"), "staffRole", "직원 역할만 고를 수 있습니다.");
+        expectFieldError(update(staff.getId(), "{\"phone\": \"0212345678\"}"), "phone", "휴대폰 번호는 01로 시작하는 숫자 10~11자리입니다.");
+    }
+
+    @Test
+    @DisplayName("비밀번호 새로 정하기: 비었거나 72바이트를 넘으면 400 이고, 72바이트는 받는다")
+    void resetPasswordValidation() throws Exception {
+        expectFieldError(resetPassword(""), "password", "비밀번호를 입력해 주세요.");
+        expectFieldError(resetPassword("가".repeat(25)), "password", "비밀번호가 너무 깁니다. (영문 72자, 한글 24자 이하)");
+        resetPassword("가".repeat(24)).andExpect(status().isOk());
+    }
+
+    private ResultActions resetPassword(String password) throws Exception {
+        return mvc.perform(put("/api/v1/admin/staff/" + staff.getId() + "/password")
+            .cookie(accessToken(admin))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"password\":\"" + password + "\"}"));
     }
 
     private ResultActions create(String body) throws Exception {

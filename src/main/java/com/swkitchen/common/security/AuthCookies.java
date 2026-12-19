@@ -16,6 +16,8 @@ public class AuthCookies {
     public static final String OAUTH_STATE = "oauth_state";
     public static final String SOCIAL_SIGNUP = "social_signup";
     public static final String SOCIAL_REAUTH = "social_reauth";
+    // 비회원 장바구니 ID. 로그인 API 들도 읽어 회원 장바구니에 합치므로 경로가 /api/v1 이다
+    public static final String GUEST_CART = "guest_cart";
 
     // 리프레시 토큰은 인증 API 에만 실려 가게 경로를 좁힌다
     private static final String ACCESS_PATH = "/";
@@ -72,6 +74,15 @@ public class AuthCookies {
 
     public ResponseCookie clearSocialReauth() {
         return build(SOCIAL_REAUTH, "", MEMBER_PATH, Duration.ZERO);
+    }
+
+    /** 장바구니 API 를 부를 때마다 다시 주어 6시간을 새로 센다 */
+    public ResponseCookie guestCart(String key, Duration maxAge) {
+        return build(GUEST_CART, key, API_PATH, maxAge);
+    }
+
+    public ResponseCookie clearGuestCart() {
+        return build(GUEST_CART, "", API_PATH, Duration.ZERO);
     }
 
     private ResponseCookie build(String name, String value, String path, Duration maxAge) {

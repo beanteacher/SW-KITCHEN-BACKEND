@@ -53,11 +53,16 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/oauth/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/member/user-id-check", "/api/v1/member/find-id").permitAll()
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/member/password-reset").permitAll()
+                // 장바구니는 비회원도 쓴다. 직원 계정은 서비스가 막는다
+                .requestMatchers("/api/v1/cart/**").permitAll()
+                // 포트원 결제 웹훅. 로그인 대신 포트원 서명으로 확인한다
+                .requestMatchers(HttpMethod.POST, "/api/v1/portone/webhook").permitAll()
                 .requestMatchers("/actuator/health", "/error").permitAll()
                 // API 문서. 운영은 application-prod.yml 에서 꺼서 이 주소가 없다
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/v1/member/me/**").hasAuthority("MEMBER_SELF")
                 .requestMatchers("/api/v1/estimate/**", "/api/v1/estimate").hasAuthority("ESTIMATE_SELF")
+                .requestMatchers("/api/v1/order/**", "/api/v1/order").hasAuthority("ORDER_SELF")
                 .requestMatchers("/api/v1/admin/product/**", "/api/v1/admin/category/**", "/api/v1/admin/image/**")
                     .hasAuthority("PRODUCT_MANAGE")
                 .requestMatchers("/api/v1/admin/member/**").hasAuthority("MEMBER_READ")
@@ -65,6 +70,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/estimate/all").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/estimate/*/staff").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers("/api/v1/admin/estimate/**", "/api/v1/admin/estimate").hasAuthority("ESTIMATE_MANAGE")
+                .requestMatchers("/api/v1/admin/order/**", "/api/v1/admin/order", "/api/v1/admin/order-claim/**", "/api/v1/admin/order-claim")
+                    .hasAuthority("ORDER_MANAGE")
                 // 새 백오피스 경로는 권한을 정해 위에 더하기 전까지 막는다
                 .requestMatchers("/api/v1/admin/**").denyAll()
                 .anyRequest().authenticated())

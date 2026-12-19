@@ -1,5 +1,6 @@
 package com.swkitchen.common.exception;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -68,6 +69,15 @@ class GlobalExceptionHandlerTest {
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
             .andExpect(content().string(not(containsString("secret-detail"))));
+    }
+
+    @Test
+    @DisplayName("경로는 있는데 요청 방식이 다르면 405 METHOD_NOT_ALLOWED")
+    void methodNotAllowed() throws Exception {
+        mvc.perform(get("/test/valid"))
+            .andExpect(status().isMethodNotAllowed())
+            .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"))
+            .andExpect(jsonPath("$.message").value("지원하지 않는 요청 방식입니다."));
     }
 
     @Test

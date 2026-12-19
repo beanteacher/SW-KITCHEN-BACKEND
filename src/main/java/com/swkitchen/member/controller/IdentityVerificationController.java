@@ -23,8 +23,7 @@ public class IdentityVerificationController {
     private final AuthCookies authCookies;
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<ApiResponse<IdentityVerificationDto.VerifyResponse>> verify(
-            @Valid @RequestBody IdentityVerificationDto.VerifyRequest request) {
+    public ResponseEntity<ApiResponse<IdentityVerificationDto.VerifyResponse>> verify(@Valid @RequestBody IdentityVerificationDto.VerifyRequest request) {
         IdentityVerificationDto.VerifyResult result = identityVerificationService.verify(request);
 
         return ResponseEntity.ok()

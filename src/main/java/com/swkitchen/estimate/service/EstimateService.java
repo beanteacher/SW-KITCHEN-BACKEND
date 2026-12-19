@@ -25,6 +25,11 @@ import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.order.service.OrderService;
 import com.swkitchen.product.domain.ProductOption;
 import com.swkitchen.product.repository.ProductOptionRepository;
 import java.io.IOException;
@@ -33,6 +38,7 @@ import java.net.URI;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -63,6 +69,9 @@ public class EstimateService {
     private final EstimateRepository estimateRepository;
     private final EstimateItemRepository itemRepository;
     private final ProductOptionRepository optionRepository;
+    private final SalesOrderRepository orderRepository;
+    private final SalesOrderItemRepository orderItemRepository;
+    private final OrderService orderService;
     private final EstimateFileStorage fileStorage;
     private final FileDeleteFailureLogger fileDeleteFailureLogger;
 
@@ -86,7 +95,7 @@ public class EstimateService {
         }
         requestRepository.flush();
 
-        return EstimateDto.Response.of(estimateRequest, null);
+        return EstimateDto.Response.of(estimateRequest, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -148,23 +157,27 @@ public class EstimateService {
         requestRepository.flush();
         deleteAfterCommit(List.copyOf(current.keySet()));
 
-        return EstimateDto.Response.of(estimateRequest, null);
+        return EstimateDto.Response.of(estimateRequest, null, null);
     }
 
     public EstimateDto.Response cancel(Long customerId, Long id) {
         EstimateRequest estimateRequest = requestRepository.findWithLockByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
+        if (!estimateRequest.isCancelableByCustomer()) {
+            throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
         Estimate estimate = cancel(estimateRequest);
 
-        return EstimateDto.Response.of(estimateRequest, estimate);
+        return EstimateDto.Response.of(estimateRequest, estimate, null);
     }
 
-    // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다
+    // 직원 취소. 견적 요청은 모든 직원이, 그 밖에는 맡은 담당자와 관리자만 취소한다. 결제 중인 견적 주문도 함께 끝낸다
     public EstimateDto.AdminResponse cancelByStaff(Long staffId, Long id) {
         EstimateRequest estimateRequest = requestRepository.findWithLockById(id)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
         checkVisible(staffId, estimateRequest);
         cancel(estimateRequest);
+        orderService.endForCanceledEstimate(accountRepository.getReferenceById(staffId), id);
 
         // 맡기 전에 취소하면 그 뒤로는 관리자만 보지만, 취소한 직원에게는 결과를 돌려준다
         return adminResponse(estimateRequest);
@@ -191,11 +204,14 @@ public class EstimateService {
     }
 
     // 휴대폰 번호는 누가 맡은 뒤에만 보인다. 소셜로만 가입해 본인확인 정보가 없는 고객은 비어 있다
+    // 주문이 된 견적은 주문을 처리하는 모든 직원이 주문 상세 [견적서 조회]로 읽는다 (주문에는 담당자가 없다)
     @Transactional(readOnly = true)
     public EstimateDto.AdminResponse getAdmin(Long staffId, Long id) {
         EstimateRequest request = requestRepository.findById(id)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
-        checkVisible(staffId, request);
+        if (!orderRepository.existsByEstimateRequestIdAndStatusNotIn(id, OrderStatus.HIDDEN)) {
+            checkVisible(staffId, request);
+        }
 
         return adminResponse(request);
     }
@@ -208,6 +224,10 @@ public class EstimateService {
         checkVisible(staffId, estimateRequest);
         if (estimateRequest.getStatus() != EstimateStatus.ASSIGNED && estimateRequest.getStatus() != EstimateStatus.QUOTED) {
             throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);
+        }
+        // 고객이 결제하는 동안 금액이 바뀌지 않게 한다. [결제하기]도 같은 견적 행을 먼저 잠가 둘이 겹치지 않는다
+        if (orderRepository.existsByEstimateRequestIdAndStatusIn(id, OrderStatus.AWAITING_PAYMENT)) {
+            throw new AppException(ErrorCode.ESTIMATE_PAYMENT_IN_PROGRESS);
         }
         Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
         LocalDateTime lastCompletedAt = estimate == null ? null : estimate.lastCompletedAt();
@@ -260,15 +280,16 @@ public class EstimateService {
 
     // 내가 맡았거나 관리자면 견적서를 고치러 갈 수 있다
     @Transactional(readOnly = true)
-    public List<EstimateDto.ReservationResponse> findReservations(Long staffId, Long optionId) {
+    public EstimateDto.ReservationsResponse findReservations(Long staffId, Long optionId) {
         boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
-
-        return requestRepository.findReservations(optionId).stream()
+        List<EstimateDto.ReservationResponse> estimates = requestRepository.findReservations(optionId).stream()
             .map(row -> {
                 boolean mine = row.staffId().equals(staffId);
                 return EstimateDto.ReservationResponse.of(row, admin || mine, mine);
             })
             .toList();
+
+        return new EstimateDto.ReservationsResponse(estimates, orderItemRepository.sumPendingCartQty(optionId));
     }
 
     @Transactional(readOnly = true)
@@ -287,7 +308,23 @@ public class EstimateService {
         Map<Long, Integer> reserved = new HashMap<>();
         estimates.forEach(estimate -> reservedByOption(estimate.getItems()).forEach((optionId, qty) -> reserved.merge(optionId, qty, Integer::sum)));
         changeReserved(reserved, Map.of());
+        delete(requests, estimates);
+        requestRepository.findByCustomerIdAndStatus(customerId, EstimateStatus.ORDERED).forEach(EstimateRequest::detachCustomer);
+    }
 
+    /** 보관 기간이 지나 지운 주문의 견적. 탈퇴한 고객의 주문 완료 견적이라 잡아 둔 수량은 이미 판매로 넘겼다 */
+    public void deleteDetachedOrdered(Collection<Long> requestIds) {
+        List<EstimateRequest> requests = requestRepository.findAllById(requestIds).stream()
+            .filter(request -> request.getCustomer() == null && request.getStatus() == EstimateStatus.ORDERED)
+            .toList();
+        List<Estimate> estimates = requests.stream()
+            .map(request -> estimateRepository.findByEstimateRequestId(request.getId()).orElse(null))
+            .filter(Objects::nonNull)
+            .toList();
+        delete(requests, estimates);
+    }
+
+    private void delete(List<EstimateRequest> requests, List<Estimate> estimates) {
         List<String> fileKeys = new ArrayList<>();
         for (Estimate estimate : estimates) {
             itemRepository.deleteAll(estimate.getItems());
@@ -318,8 +355,11 @@ public class EstimateService {
         EstimateRequest request = requestRepository.findByIdAndCustomerId(id, customerId)
             .orElseThrow(() -> new AppException(ErrorCode.ESTIMATE_NOT_FOUND));
         Estimate estimate = estimateRepository.findByEstimateRequestId(id).orElse(null);
+        Long orderId = orderRepository.findFirstByEstimateRequestIdAndStatusIn(id, OrderStatus.PLACED)
+            .map(SalesOrder::getId)
+            .orElse(null);
 
-        return EstimateDto.Response.of(request, estimate);
+        return EstimateDto.Response.of(request, estimate, orderId);
     }
 
     // 키는 이 고객이 올린 파일이어야 한다. 크기는 화면이 보낸 값을 믿지 않고 저장소에서 읽는다
@@ -352,6 +392,18 @@ public class EstimateService {
     }
 
     // 주문 완료·이미 취소면 막는다. 견적서에 잡아 둔 재고품·중고품 수량을 되돌린다
+    /**
+     * 직원이 견적 주문을 취소하면 그 견적도 취소한다. 입금 전(견적 완료)이면 견적이 잡아 둔 수량을 되돌리고,
+     * 결제 뒤(주문 완료)면 잡아 둔 수량은 결제 때 이미 판매로 넘겼다. 견적 행은 부르는 쪽이 먼저 잠근다
+     */
+    public void cancelForCanceledOrder(EstimateRequest estimateRequest) {
+        if (estimateRequest.getStatus() == EstimateStatus.QUOTED) {
+            estimateRepository.findByEstimateRequestId(estimateRequest.getId())
+                .ifPresent(estimate -> changeReserved(reservedByOption(estimate.getItems()), Map.of()));
+        }
+        estimateRequest.cancel(LocalDateTime.now());
+    }
+
     private Estimate cancel(EstimateRequest estimateRequest) {
         if (estimateRequest.getStatus() == EstimateStatus.ORDERED || estimateRequest.getStatus() == EstimateStatus.CANCELED) {
             throw new AppException(ErrorCode.ESTIMATE_NOT_EDITABLE);

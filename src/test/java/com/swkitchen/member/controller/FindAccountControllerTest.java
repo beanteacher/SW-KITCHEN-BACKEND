@@ -1,5 +1,9 @@
 package com.swkitchen.member.controller;
 
+import static org.hamcrest.Matchers.not;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.withField;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.text;
+import static com.swkitchen.member.controller.DeliveryAddressControllerTest.expectFieldError;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.common.identity.IdentityVerifier;
 import com.swkitchen.common.security.CryptoUtil;
+import com.swkitchen.common.validation.CustomerPassword;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.Gender;
@@ -24,9 +29,13 @@ import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -139,6 +148,32 @@ class FindAccountControllerTest {
         Cookie signup = IdentityCookies.verify(mvc, identityVerifier, "ci-kim", "SIGNUP");
         reset(signup, "kitchen01", "newpass1!")
             .andExpect(jsonPath("$.code").value("IDENTITY_VERIFICATION_REQUIRED"));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("resetCases")
+    @DisplayName("재설정 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void resetValidation(String field, String userId, String newPassword, String message) throws Exception {
+        Cookie find = IdentityCookies.verify(mvc, identityVerifier, "ci-kim", "FIND");
+
+        expectFieldError(reset(find, userId, newPassword), field, message);
+    }
+
+    static Stream<Arguments> resetCases() {
+        return Stream.of(
+            Arguments.of("userId", " ", "newpass1!", "아이디를 입력해 주세요."),
+            Arguments.of("userId", "a".repeat(21), "newpass1!", "아이디는 20자 이하입니다."),
+            Arguments.of("newPassword", "kitchen01", "", "새 비밀번호를 입력해 주세요."),
+            Arguments.of("newPassword", "kitchen01", "abcd1234", CustomerPassword.MESSAGE));
+    }
+
+    @Test
+    @DisplayName("재설정: 아이디 20자는 칸 검사를 통과한다 (없는 아이디라 409)")
+    void resetUserIdBoundary() throws Exception {
+        Cookie find = IdentityCookies.verify(mvc, identityVerifier, "ci-kim", "FIND");
+
+        reset(find, "a".repeat(20), "newpass1!")
+            .andExpect(jsonPath("$.code").value(not("VALIDATION_ERROR")));
     }
 
     private ResultActions reset(Cookie verified, String userId, String newPassword) throws Exception {

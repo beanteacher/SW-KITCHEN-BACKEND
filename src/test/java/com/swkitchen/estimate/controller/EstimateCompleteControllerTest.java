@@ -1,6 +1,9 @@
 package com.swkitchen.estimate.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.expectFieldError;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.text;
+import static com.swkitchen.estimate.controller.EstimateControllerTest.withField;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,6 +30,13 @@ import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
 import com.swkitchen.product.domain.Price;
@@ -39,9 +49,16 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -84,6 +101,12 @@ class EstimateCompleteControllerTest {
 
     @Autowired
     EstimateRequestFileRepository fileRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
+    SalesOrderItemRepository orderItemRepository;
 
     @Autowired
     JdbcTemplate jdbc;
@@ -256,18 +279,21 @@ class EstimateCompleteControllerTest {
     }
 
     @Test
-    @DisplayName("견적 요청·취소 상태에서는 409 ESTIMATE_NOT_EDITABLE 이다. 고객이 견적 완료 뒤 취소하면 잡아 둔 수량이 돌아온다")
+    @DisplayName("견적 요청·취소 상태에서는 409 ESTIMATE_NOT_EDITABLE 이다. 고객은 견적 완료 뒤 취소할 수 없고 잡아 둔 수량도 그대로다")
     void notEditableAndCancel() throws Exception {
         complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 2 } ]".formatted(workTable.getId()))
             .andExpect(status().isOk());
         assertThat(reservedQty(workTable)).isEqualTo(2);
 
         mvc.perform(post("/api/v1/estimate/{id}/cancel", request.getId()).cookie(accessToken(kim)))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.estimate.totalAmount").value(640_000));
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
         em.clear();
+        assertThat(reservedQty(workTable)).isEqualTo(2);
 
-        assertThat(reservedQty(workTable)).isZero();
+        mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)))
+            .andExpect(status().isOk());
+        em.clear();
         complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(workTable.getId()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
@@ -297,7 +323,7 @@ class EstimateCompleteControllerTest {
     }
 
     @Test
-    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다")
+    @DisplayName("옵션을 잡아 둔 견적 목록: 내 견적은 가게 이름·지역·요청일과 함께, 남의 견적은 담당자·수량만 준다. 관리자는 모두 고칠 수 있다. 결제 대기 장바구니 주문의 수량 합도 준다")
     void reservations() throws Exception {
         complete(x, null, """
             [ { "productOptionId": %d, "quantity": 1 }, { "productOptionId": %d, "quantity": 1 } ]
@@ -312,25 +338,28 @@ class EstimateCompleteControllerTest {
                 .cookie(accessToken(y)))
             .andExpect(status().isOk());
         Account admin = accountRepository.save(Account.create("admin01", "hash", "관리자", Role.ADMIN));
+        cartOrder(OrderStatus.PAYMENT_PENDING, 2);
+        cartOrder(OrderStatus.EXPIRED, 5);   // 끝난 시도는 세지 않는다
         em.flush();
         em.clear();
 
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(x)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.length()").value(2))
-            .andExpect(jsonPath("$.data[0].estimateRequestId").value(request.getId()))
-            .andExpect(jsonPath("$.data[0].quantity").value(2))
-            .andExpect(jsonPath("$.data[0].editable").value(true))
-            .andExpect(jsonPath("$.data[0].mine").value(true))
-            .andExpect(jsonPath("$.data[0].storeName").value("한끼식당 광주점"))
-            .andExpect(jsonPath("$.data[1].staffName").value("최담당"))
-            .andExpect(jsonPath("$.data[1].editable").value(false))
-            .andExpect(jsonPath("$.data[1].mine").value(false))
-            .andExpect(jsonPath("$.data[1].storeName").doesNotExist())
-            .andExpect(jsonPath("$.data[1].createdAt").doesNotExist());
+            .andExpect(jsonPath("$.data.estimates.length()").value(2))
+            .andExpect(jsonPath("$.data.estimates[0].estimateRequestId").value(request.getId()))
+            .andExpect(jsonPath("$.data.estimates[0].quantity").value(2))
+            .andExpect(jsonPath("$.data.estimates[0].editable").value(true))
+            .andExpect(jsonPath("$.data.estimates[0].mine").value(true))
+            .andExpect(jsonPath("$.data.estimates[0].storeName").value("한끼식당 광주점"))
+            .andExpect(jsonPath("$.data.estimates[1].staffName").value("최담당"))
+            .andExpect(jsonPath("$.data.estimates[1].editable").value(false))
+            .andExpect(jsonPath("$.data.estimates[1].mine").value(false))
+            .andExpect(jsonPath("$.data.estimates[1].storeName").doesNotExist())
+            .andExpect(jsonPath("$.data.estimates[1].createdAt").doesNotExist())
+            .andExpect(jsonPath("$.data.pendingOrderQty").value(2));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(admin)))
-            .andExpect(jsonPath("$.data[*].editable").value(contains(true, true)))
-            .andExpect(jsonPath("$.data[*].mine").value(contains(false, false)));
+            .andExpect(jsonPath("$.data.estimates[*].editable").value(contains(true, true)))
+            .andExpect(jsonPath("$.data.estimates[*].mine").value(contains(false, false)));
         mvc.perform(get("/api/v1/admin/product/option/{optionId}/reservation", workTable.getId()).cookie(accessToken(kim)))
             .andExpect(status().isForbidden());
     }
@@ -346,7 +375,7 @@ class EstimateCompleteControllerTest {
         EstimateRequest ordered = requestRepository.save(EstimateRequest.create(customer, sheet()));
         em.flush();
         // 주문 기능이 아직 없어 상태를 직접 바꾼다
-        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_id = ? WHERE id = ?", x.getId(), ordered.getId());
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED', staff_account_id = ? WHERE id = ?", x.getId(), ordered.getId());
         em.clear();
 
         estimateService.deleteForWithdrawal(kim.getId());
@@ -361,12 +390,110 @@ class EstimateCompleteControllerTest {
     }
 
     // 요청마다 새로 읽는 실제와 같게, 요청 사이에 읽어 둔 엔티티를 비운다
+    /** 장바구니 주문 시도. 결제 대기 수량 합에 들어가는지만 보므로 상태만 맞춘다 */
+    @Test
+    @DisplayName("평수·글자 수·수량·단가·품목 줄 수 끝값은 받는다")
+    void completeBoundary() throws Exception {
+        String longCustom = "{\"itemType\": \"CUSTOM\", \"itemName\": %s, \"spec\": %s, \"quantity\": 999, \"unitPrice\": 0}"
+            .formatted(text(100), text(50));
+        String priceyCustom = "{\"itemType\": \"CUSTOM\", \"itemName\": \"맞춤 싱크대\", \"spec\": \"2400\", \"quantity\": 1, \"unitPrice\": 999999999}";
+        String rest = IntStream.range(0, 98)
+            .mapToObj(i -> "{\"itemType\": \"CUSTOM\", \"itemName\": \"선반 %d\", \"spec\": \"900\", \"quantity\": 1, \"unitPrice\": 0}".formatted(i))
+            .collect(Collectors.joining(","));
+        String body = body(null, "[" + longCustom + "," + priceyCustom + "," + rest + "]");
+        String[][] fields = {
+            {"storeArea", "9999.9"},
+            {"kitchenArea", "0.1"},
+            {"address", text(200)},
+            {"addressDetail", text(50)},
+            {"staffComment", text(2000)}
+        };
+        for (String[] field : fields) {
+            body = withField(body, field[0], field[1]);
+        }
+
+        complete(x, body)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.estimate.items.length()").value(100));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource({"completeCases", "itemCases"})
+    @DisplayName("견적서 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void completeValidation(String field, String json, String message) throws Exception {
+        String body = body(null, "[ { \"productOptionId\": %d, \"quantity\": 1 } ]".formatted(fridge.getId()));
+
+        expectFieldError(complete(x, withField(body, field, json)), field, message);
+    }
+
+    static Stream<Arguments> completeCases() {
+        String items101 = "[" + String.join(",", Collections.nCopies(101, "{\"itemType\": \"CUSTOM\", \"itemName\": \"선반\", \"spec\": \"900\", \"quantity\": 1, \"unitPrice\": 0}")) + "]";
+        return Stream.of(
+            Arguments.of("storeArea", "null", "매장 평수를 입력해 주세요."),
+            Arguments.of("storeArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("storeArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("kitchenArea", "null", "주방 평수를 입력해 주세요."),
+            Arguments.of("kitchenArea", "0.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "10000.0", "평수는 0.1~9,999.9평입니다."),
+            Arguments.of("kitchenArea", "6.55", "평수는 소수 첫째 자리까지입니다."),
+            Arguments.of("gasType", "null", "가스 종류를 골라 주세요."),
+            Arguments.of("zipCode", "null", "주소를 검색해 주세요."),
+            Arguments.of("zipCode", "\"1234\"", "우편번호 형식이 맞지 않습니다."),
+            Arguments.of("address", "\" \"", "주소를 검색해 주세요."),
+            Arguments.of("address", text(201), "주소는 200자 이하입니다."),
+            Arguments.of("addressDetail", "\" \"", "상세 주소를 입력해 주세요."),
+            Arguments.of("addressDetail", text(51), "상세 주소는 50자 이하입니다."),
+            Arguments.of("staffComment", text(2001), "담당자 의견은 2,000자 이하입니다."),
+            Arguments.of("items", "null", "품목을 넣어 주세요."),
+            Arguments.of("items", "[]", "품목은 1~100줄입니다."),
+            Arguments.of("items", items101, "품목은 1~100줄입니다."),
+            Arguments.of("items[0]", "[null]", "품목을 넣어 주세요."));
+    }
+
+    // 품목 한 줄. 칸 이름은 items[0].{칸}
+    static Stream<Arguments> itemCases() {
+        String custom = "{\"itemType\": \"CUSTOM\", \"itemName\": %s, \"spec\": %s, \"quantity\": %s, \"unitPrice\": %s}";
+        return Stream.of(
+            Arguments.of("items[0].itemName", "[" + custom.formatted(text(101), "\"900\"", "1", "0") + "]", "품명은 100자 이하입니다."),
+            Arguments.of("items[0].spec", "[" + custom.formatted("\"선반\"", text(51), "1", "0") + "]", "규격은 50자 이하입니다."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "null", "0") + "]", "수량을 입력해 주세요."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "0", "0") + "]", "수량은 1~999입니다."),
+            Arguments.of("items[0].quantity", "[" + custom.formatted("\"선반\"", "\"900\"", "1000", "0") + "]", "수량은 1~999입니다."),
+            Arguments.of("items[0].unitPrice", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "-1") + "]", "단가는 0~999,999,999원입니다."),
+            Arguments.of("items[0].unitPrice", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "1000000000") + "]", "단가는 0~999,999,999원입니다."),
+            Arguments.of("items[0].kindChosen", "[{\"quantity\": 1}]", "품목을 골라 주세요."),
+            Arguments.of("items[0].customFilled", "[" + custom.formatted("\"선반\"", "\" \"", "1", "0") + "]", "주문제작품은 품명·규격·단가를 입력해 주세요."),
+            Arguments.of("items[0].customFilled", "[" + custom.formatted("\"선반\"", "\"900\"", "1", "null") + "]", "주문제작품은 품명·규격·단가를 입력해 주세요."));
+    }
+
+    private void cartOrder(OrderStatus status, int quantity) {
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            accountRepository.getReferenceById(kim.getId()),
+            "01099998888",
+            null,
+            Recipient.of("홍길동", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            320_000L * quantity,
+            PaymentMethod.CARD,
+            "pay-" + status,
+            LocalDateTime.now().plusMinutes(10)));
+        orderItemRepository.save(SalesOrderItem.catalog(order, 1, workTable, quantity));
+        if (status == OrderStatus.EXPIRED) {
+            order.expire();
+        }
+    }
+
     private ResultActions complete(Account account, String basedOn, String items) throws Exception {
+        return complete(account, body(basedOn, items));
+    }
+
+    private ResultActions complete(Account account, String body) throws Exception {
         em.flush();
         em.clear();
         ResultActions result = mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", request.getId())
             .contentType(MediaType.APPLICATION_JSON)
-            .content(body(basedOn, items))
+            .content(body)
             .cookie(accessToken(account)));
         em.flush();
         em.clear();

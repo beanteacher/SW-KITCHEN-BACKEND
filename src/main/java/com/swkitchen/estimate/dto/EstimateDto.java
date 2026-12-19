@@ -238,8 +238,8 @@ public class EstimateDto {
     public record AdminSearchRequest(
             @NotNull(message = "탭을 골라 주세요.") EstimateStatus status,
             @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
-            String regionSido,
-            String regionSigungu,
+            @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
+            @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
             AdminOrderBy orderBy) {
 
         public AdminSearchRequest {
@@ -271,8 +271,8 @@ public class EstimateDto {
             LocalDate from,
             LocalDate to,
             @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
-            String regionSido,
-            String regionSigungu,
+            @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
+            @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
             AdminOrderBy orderBy) {
 
         public AllSearchRequest {
@@ -343,6 +343,10 @@ public class EstimateDto {
     public record StaffChangeRequest(@NotNull(message = "담당자를 골라 주세요.") Long staffId) {
     }
 
+    /** 재고를 못 줄일 때 그 옵션을 잡아 둔 견적과, 결제 대기 중인 장바구니 주문이 잡아 둔 수량 합 */
+    public record ReservationsResponse(List<ReservationResponse> estimates, int pendingOrderQty) {
+    }
+
     // 재고를 못 줄일 때 그 옵션을 잡아 둔 견적. 남이 맡은 견적은 고객을 알 수 있는 값(가게 이름·지역·요청일)을 뺀다
     public record ReservationResponse(
             Long estimateRequestId,
@@ -389,9 +393,11 @@ public class EstimateDto {
             String staffName,
             String staffPhone,
             SheetResponse request,
-            EstimateResponse estimate) {
+            EstimateResponse estimate,
+            Long orderId) {
 
-        public static Response of(EstimateRequest request, Estimate estimate) {
+        /** orderId: 이 견적의 입금 대기·결제 완료 주문. 없으면 null 이고 견적 완료면 화면이 [결제하기]를 보인다 */
+        public static Response of(EstimateRequest request, Estimate estimate, Long orderId) {
             EstimateResponse estimateResponse = estimate == null ? null : EstimateResponse.from(estimate, request);
             String staffName = request.getStaff() == null ? null : request.getStaff().getName();
             // 견적서 아래 "담당자 이름 · 연락처". 연락처가 없으면 이름만 보인다
@@ -407,7 +413,8 @@ public class EstimateDto {
                 staffName,
                 staffPhone,
                 SheetResponse.from(request),
-                estimateResponse);
+                estimateResponse,
+                orderId);
         }
     }
 

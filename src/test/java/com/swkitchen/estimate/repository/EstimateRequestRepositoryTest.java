@@ -140,6 +140,20 @@ class EstimateRequestRepositoryTest {
             .containsExactly(null, LocalDateTime.of(2026, 11, 25, 11, 0));
     }
 
+    @Test
+    @DisplayName("탈퇴한 고객의 견적은 고객 번호만 끊기고 요청서는 남는다")
+    void detachCustomer() {
+        EstimateRequest request = requestRepository.saveAndFlush(EstimateRequest.create(customer, sheet(StoreState.NEW, "1", null)));
+
+        request.detachCustomer();
+        requestRepository.saveAndFlush(request);
+        em.clear();
+
+        EstimateRequest saved = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(saved.getCustomer()).isNull();
+        assertThat(saved.getSheet().getAddress().getZipCode()).isEqualTo("12773");
+    }
+
     static RequestSheet sheet(StoreState storeState, String floor, Boolean needsDemolition) {
         return RequestSheet.of(
             BusinessType.KOREAN,

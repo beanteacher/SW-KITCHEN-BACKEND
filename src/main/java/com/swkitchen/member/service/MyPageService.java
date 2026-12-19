@@ -1,6 +1,7 @@
 package com.swkitchen.member.service;
 
 import com.swkitchen.auth.service.AuthService;
+import com.swkitchen.cart.service.CartService;
 import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
@@ -12,7 +13,9 @@ import com.swkitchen.member.dto.IdentityVerificationDto;
 import com.swkitchen.member.dto.MyPageDto;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.member.repository.DeliveryAddressRepository;
 import com.swkitchen.member.repository.SocialAccountRepository;
+import com.swkitchen.order.service.OrderService;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +33,9 @@ public class MyPageService {
     private final IdentityVerificationService identityVerificationService;
     private final AuthService authService;
     private final EstimateService estimateService;
+    private final OrderService orderService;
+    private final CartService cartService;
+    private final DeliveryAddressRepository deliveryAddressRepository;
 
     @Transactional(readOnly = true)
     public MyPageDto.MeResponse me(Long accountId) {
@@ -56,7 +62,8 @@ public class MyPageService {
 
     /**
      * 회원 정보를 바로 지우고 모든 기기를 로그아웃시킨다. 되돌릴 수 없다.
-     * 같은 사람이 다시 가입하면 옛 정보 없이 새 계정이다
+     * 같은 사람이 다시 가입하면 옛 정보 없이 새 계정이다. 배송 완료 전 주문이나 처리 중인 반품·교환이 있으면 막고,
+     * 주문 기록은 고객 번호만 끊어 보관 기간 동안 남긴다
      */
     public void withdraw(Long accountId, MyPageDto.WithdrawRequest request, boolean socialReauthenticated) {
         Account account = findIdentity(accountId).getAccount();
@@ -69,8 +76,11 @@ public class MyPageService {
             throw new AppException(ErrorCode.REAUTH_REQUIRED);
         }
 
+        orderService.detachForWithdrawal(accountId);
         authService.logoutAll(accountId);
         estimateService.deleteForWithdrawal(accountId);
+        cartService.deleteForWithdrawal(accountId);
+        deliveryAddressRepository.deleteAll(deliveryAddressRepository.findByAccountIdOrderByDefaultAddressDescCreatedAtAscIdAsc(accountId));
         socialAccountRepository.deleteByAccountId(accountId);
         accountIdentityRepository.deleteById(accountId);
         accountRepository.delete(account);
