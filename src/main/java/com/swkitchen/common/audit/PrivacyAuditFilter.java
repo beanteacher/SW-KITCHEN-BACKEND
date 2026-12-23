@@ -22,7 +22,9 @@ public class PrivacyAuditFilter extends OncePerRequestFilter {
         "/api/v1/admin/member",
         "/api/v1/admin/estimate",
         "/api/v1/admin/order",
-        "/api/v1/admin/order-claim");
+        "/api/v1/admin/order-claim",
+        "/api/v1/admin/inquiry",
+        "/api/v1/admin/dispute-record");
 
     private final PrivacyAuditLogger auditLogger;
 
@@ -33,8 +35,8 @@ public class PrivacyAuditFilter extends OncePerRequestFilter {
         if (uri.startsWith("/api/v1/admin/estimate/") && uri.endsWith("/preview")) {
             return true;
         }
-        // 주문 메뉴·탭의 개수는 개인정보가 없다
-        if (uri.startsWith("/api/v1/admin/order") && uri.endsWith("-count")) {
+        // 주문·문의 메뉴와 탭의 개수는 개인정보가 없다
+        if ((uri.startsWith("/api/v1/admin/order") || uri.startsWith("/api/v1/admin/inquiry")) && uri.endsWith("-count")) {
             return true;
         }
         return AUDITED_PATHS.stream().noneMatch(path -> uri.equals(path) || uri.startsWith(path + "/"));

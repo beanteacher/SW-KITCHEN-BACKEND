@@ -43,7 +43,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // 다른 사이트의 폼은 이 헤더를 붙일 수 없다. 로그인했어도 없으면 403
                 .requestMatchers(SecurityConfig::isUploadWithoutAjaxHeader).denyAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/product/**", "/api/v1/category/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/product/**", "/api/v1/category/**", "/api/v1/notice/**", "/api/v1/faq/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll()
                 .requestMatchers(HttpMethod.POST,
                     "/api/v1/identity-verification",
@@ -63,6 +63,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/member/me/**").hasAuthority("MEMBER_SELF")
                 .requestMatchers("/api/v1/estimate/**", "/api/v1/estimate").hasAuthority("ESTIMATE_SELF")
                 .requestMatchers("/api/v1/order/**", "/api/v1/order").hasAuthority("ORDER_SELF")
+                .requestMatchers("/api/v1/inquiry/**").hasAuthority("INQUIRY_SELF")
                 .requestMatchers("/api/v1/admin/product/**", "/api/v1/admin/category/**", "/api/v1/admin/image/**")
                     .hasAuthority("PRODUCT_MANAGE")
                 .requestMatchers("/api/v1/admin/member/**").hasAuthority("MEMBER_READ")
@@ -72,6 +73,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/admin/estimate/**", "/api/v1/admin/estimate").hasAuthority("ESTIMATE_MANAGE")
                 .requestMatchers("/api/v1/admin/order/**", "/api/v1/admin/order", "/api/v1/admin/order-claim/**", "/api/v1/admin/order-claim")
                     .hasAuthority("ORDER_MANAGE")
+                .requestMatchers("/api/v1/admin/inquiry/**").hasAuthority("INQUIRY_MANAGE")
+                .requestMatchers("/api/v1/admin/dispute-record/**").hasAuthority("DISPUTE_RECORD_READ")
+                .requestMatchers("/api/v1/admin/notice/**", "/api/v1/admin/faq/**").hasAuthority("ARTICLE_MANAGE")
                 // 새 백오피스 경로는 권한을 정해 위에 더하기 전까지 막는다
                 .requestMatchers("/api/v1/admin/**").denyAll()
                 .anyRequest().authenticated())

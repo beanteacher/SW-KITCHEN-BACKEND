@@ -133,6 +133,15 @@ public enum ErrorCode {
     CLAIM_ALREADY_PROCESSED(HttpStatus.CONFLICT, "다른 사람이 먼저 처리한 신청입니다."),
     // 교환할 재고품·중고품의 보이는 수량이 신청 수량보다 적다
     CLAIM_STOCK_SHORT(HttpStatus.CONFLICT, "남은 수량이 모자라 교환을 승인할 수 없습니다. 거절하고 고객에게 반품을 안내해 주세요."),
+    // 다른 고객의 문의나 탈퇴로 지워진 문의도 같은 답을 줘서 있는지 알리지 않는다
+    INQUIRY_NOT_FOUND(HttpStatus.NOT_FOUND, "문의를 찾을 수 없습니다."),
+    // 두 직원이 동시에 답하면 늦은 쪽. 화면은 저장된 답변을 다시 읽는다
+    INQUIRY_ALREADY_ANSWERED(HttpStatus.CONFLICT, "다른 직원이 이미 답변했습니다."),
+    // 고객에게는 숨긴 공지도 같은 답을 준다
+    NOTICE_NOT_FOUND(HttpStatus.NOT_FOUND, "공지사항을 찾을 수 없습니다."),
+    FAQ_NOT_FOUND(HttpStatus.NOT_FOUND, "자주 묻는 질문을 찾을 수 없습니다."),
+    // 보관 기한이 지난 기록도 같다
+    DISPUTE_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "분쟁 기록을 찾을 수 없습니다."),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 요청 방식입니다."),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 요청 형식입니다."),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.");

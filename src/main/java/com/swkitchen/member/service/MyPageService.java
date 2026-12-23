@@ -16,6 +16,7 @@ import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.member.repository.DeliveryAddressRepository;
 import com.swkitchen.member.repository.SocialAccountRepository;
 import com.swkitchen.order.service.OrderService;
+import com.swkitchen.support.service.InquiryService;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -34,6 +35,7 @@ public class MyPageService {
     private final AuthService authService;
     private final EstimateService estimateService;
     private final OrderService orderService;
+    private final InquiryService inquiryService;
     private final CartService cartService;
     private final DeliveryAddressRepository deliveryAddressRepository;
 
@@ -63,7 +65,7 @@ public class MyPageService {
     /**
      * 회원 정보를 바로 지우고 모든 기기를 로그아웃시킨다. 되돌릴 수 없다.
      * 같은 사람이 다시 가입하면 옛 정보 없이 새 계정이다. 배송 완료 전 주문이나 처리 중인 반품·교환이 있으면 막고,
-     * 주문 기록은 고객 번호만 끊어 보관 기간 동안 남긴다
+     * 주문 기록은 고객 번호만 끊어 보관 기간 동안 남긴다. 문의는 지우고 분쟁 기록만 따로 옮겨 보관한다
      */
     public void withdraw(Long accountId, MyPageDto.WithdrawRequest request, boolean socialReauthenticated) {
         Account account = findIdentity(accountId).getAccount();
@@ -77,6 +79,7 @@ public class MyPageService {
         }
 
         orderService.detachForWithdrawal(accountId);
+        inquiryService.deleteForWithdrawal(accountId);
         authService.logoutAll(accountId);
         estimateService.deleteForWithdrawal(accountId);
         cartService.deleteForWithdrawal(accountId);
