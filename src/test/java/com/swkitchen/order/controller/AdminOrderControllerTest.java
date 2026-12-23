@@ -2,6 +2,11 @@ package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +17,8 @@ import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
 import com.swkitchen.common.audit.PrivacyAuditLog;
 import com.swkitchen.common.audit.PrivacyAuditLogRepository;
+import com.swkitchen.common.payment.PaymentGateway;
+import com.swkitchen.common.payment.PaymentGatewayException;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.member.domain.Account;
@@ -51,12 +58,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -106,6 +115,9 @@ class AdminOrderControllerTest {
 
     @Autowired
     EntityManager em;
+
+    @MockitoBean
+    PaymentGateway paymentGateway;
 
     Account kim;
     Account staff;
@@ -250,6 +262,48 @@ class AdminOrderControllerTest {
     }
 
     @Test
+    @DisplayName("구매안전서비스 택배: 운송장을 처음 등록할 때 한 번만 포트원에 배송 정보를 보낸다")
+    void escrowParcel() throws Exception {
+        SalesOrder order = escrowOrder();
+
+        post(order, "ready", "{\"version\":%d,\"deliveryMethod\":\"PARCEL\"}".formatted(order.getVersion())).andExpect(status().isOk());
+        tracking(order, order.getVersion() + 1, "CJ대한통운", "684912345678").andExpect(status().isOk());
+        tracking(order, order.getVersion() + 2, "롯데택배", "1234-5678").andExpect(status().isOk());
+
+        ArgumentCaptor<PaymentGateway.Delivery> delivery = ArgumentCaptor.forClass(PaymentGateway.Delivery.class);
+        verify(paymentGateway).registerDelivery(eq(order.getPortonePaymentId()), delivery.capture());
+        assertThat(delivery.getValue().courier()).isEqualTo("CJ대한통운");
+        assertThat(delivery.getValue().invoiceNumber()).isEqualTo("684912345678");
+    }
+
+    @Test
+    @DisplayName("구매안전서비스 직접 배달: 배송 완료 때 주문 번호로 보낸다")
+    void escrowDirect() throws Exception {
+        SalesOrder order = escrowOrder();
+        int version = order.getVersion();
+        post(order, "ready", "{\"version\":%d,\"deliveryMethod\":\"DIRECT\"}".formatted(version)).andExpect(status().isOk());
+        post(order, "deliver", "{\"version\":%d}".formatted(version + 1)).andExpect(status().isOk());
+
+        ArgumentCaptor<PaymentGateway.Delivery> delivery = ArgumentCaptor.forClass(PaymentGateway.Delivery.class);
+        verify(paymentGateway).registerDelivery(anyString(), delivery.capture());
+        assertThat(delivery.getValue().courier()).isNull();
+        assertThat(delivery.getValue().invoiceNumber()).isEqualTo(order.getOrderNo());
+    }
+
+    @Test
+    @DisplayName("구매안전서비스 배송 정보를 포트원이 받지 않으면 502 PAYMENT_GATEWAY_ERROR")
+    void escrowDeliveryFailed() throws Exception {
+        SalesOrder order = escrowOrder();
+        int version = order.getVersion();
+        post(order, "ready", "{\"version\":%d,\"deliveryMethod\":\"DIRECT\"}".formatted(version)).andExpect(status().isOk());
+        willThrow(new PaymentGatewayException("연결 안 됨")).given(paymentGateway).registerDelivery(anyString(), any());
+
+        post(order, "deliver", "{\"version\":%d}".formatted(version + 1))
+            .andExpect(status().isBadGateway())
+            .andExpect(jsonPath("$.code").value("PAYMENT_GATEWAY_ERROR"));
+    }
+
+    @Test
     @DisplayName("견적 주문은 택배로 배송 준비 완료할 수 없고, 운송장 번호는 숫자와 - 만 받는다")
     void estimateParcelAndValidation() throws Exception {
         SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
@@ -279,7 +333,7 @@ class AdminOrderControllerTest {
         SalesOrder order = paidOrder("김주방", "홍길동", LocalDateTime.now());
         SalesOrderRefund first = refundRepository.save(SalesOrderRefund.transfer(order, null, 10_000, RefundAccount.of(Bank.KOOKMIN, "111", "김주방")));
         SalesOrderRefund second = refundRepository.save(SalesOrderRefund.transfer(order, null, 20_000, RefundAccount.of(Bank.SHINHAN, "222", "김주방")));
-        SalesOrderRefund card = refundRepository.save(SalesOrderRefund.cardPending(order, null, 30_000, "cancel-1"));
+        SalesOrderRefund card = refundRepository.save(SalesOrderRefund.portOnePending(order, null, 30_000, "cancel-1"));
         em.flush();
 
         mvc.perform(get("/api/v1/admin/order/refund").cookie(accessToken(staff)))
@@ -402,6 +456,15 @@ class AdminOrderControllerTest {
         return mvc.perform(get("/api/v1/admin/order?" + query).cookie(accessToken(staff)));
     }
 
+    private SalesOrder escrowOrder() {
+        SalesOrder order = newOrder("김주방", "홍길동", PaymentMethod.VIRTUAL_ACCOUNT);
+        order.useEscrow();
+        order.pay("20261214-%04d".formatted(seq), LocalDateTime.now());
+        em.flush();
+        em.clear();
+        return order;
+    }
+
     private SalesOrder paidOrder(String ordererName, String recipientName, LocalDateTime createdAt) {
         SalesOrder order = newOrder(ordererName, recipientName);
         order.pay("20261214-%04d".formatted(seq), createdAt);
@@ -412,6 +475,10 @@ class AdminOrderControllerTest {
     }
 
     private SalesOrder newOrder(String ordererName, String recipientName) {
+        return newOrder(ordererName, recipientName, PaymentMethod.CARD);
+    }
+
+    private SalesOrder newOrder(String ordererName, String recipientName, PaymentMethod method) {
         SalesOrder order = orderRepository.save(SalesOrder.create(
             kim,
             "01099998888",
@@ -419,7 +486,7 @@ class AdminOrderControllerTest {
             Recipient.of(recipientName, "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
             null,
             1_800_000,
-            PaymentMethod.CARD,
+            method,
             "pay-" + (++seq),
             LocalDateTime.now().plusMinutes(10)));
         itemRepository.save(SalesOrderItem.catalog(order, 1, fridge, 1));

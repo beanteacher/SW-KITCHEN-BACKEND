@@ -1,14 +1,19 @@
 package com.swkitchen.common.payment;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.swkitchen.common.config.KoreaTimeZoneConfig;
 import com.swkitchen.common.identity.PortOneProperties;
 import com.swkitchen.order.domain.Bank;
+import com.swkitchen.order.domain.RefundAccount;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -29,6 +34,17 @@ public class PortOnePaymentGateway implements PaymentGateway {
         .baseUrl(BASE_URL)
         .requestFactory(requestFactory())
         .build();
+
+    // 운송장 등록 화면의 택배사 이름 → 포트원 택배사 코드. 목록에 없거나 직접 배달이면 기타
+    private static final Map<String, String> COMPANIES = Map.of(
+        "CJ대한통운", "CJ",
+        "롯데택배", "LOTTE",
+        "한진택배", "HANJIN",
+        "우체국택배", "POST",
+        "로젠택배", "LOGEN",
+        "경동택배", "KYUNGDONG",
+        "대신택배", "DAESIN");
+    private static final String OTHER_COMPANY = "ETC";
 
     private final PortOneProperties properties;
 
@@ -51,11 +67,34 @@ public class PortOnePaymentGateway implements PaymentGateway {
 
     @Override
     public Cancellation cancel(String paymentId, long amount, String reason) {
+        return cancel(paymentId, new CancelRequest(amount, reason, null));
+    }
+
+    @Override
+    public Cancellation cancelToAccount(String paymentId, long amount, String reason, RefundAccount refundAccount) {
+        return cancel(paymentId, new CancelRequest(amount, reason, CancelRefundAccount.from(refundAccount)));
+    }
+
+    @Override
+    public void registerDelivery(String paymentId, Delivery delivery) {
+        try {
+            REST_CLIENT.post()
+                .uri("/payments/{id}/escrow/logistics", paymentId)
+                .header("Authorization", authorization())
+                .body(LogisticsRequest.from(delivery))
+                .retrieve()
+                .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw failure("배송 등록", paymentId, e);
+        }
+    }
+
+    private Cancellation cancel(String paymentId, CancelRequest request) {
         try {
             CancelResponse response = REST_CLIENT.post()
                 .uri("/payments/{id}/cancel", paymentId)
                 .header("Authorization", authorization())
-                .body(new CancelRequest(amount, reason))
+                .body(request)
                 .retrieve()
                 .body(CancelResponse.class);
             if (response == null) {
@@ -98,7 +137,7 @@ public class PortOnePaymentGateway implements PaymentGateway {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record PaymentResponse(String status, Amount amount, Method method, List<CancellationBody> cancellations) {
+    record PaymentResponse(String status, Amount amount, Method method, List<CancellationBody> cancellations, Escrow escrow) {
 
         Payment toPayment() {
             long total = amount == null ? 0 : amount.total();
@@ -106,9 +145,9 @@ public class PortOnePaymentGateway implements PaymentGateway {
                 ? List.of()
                 : cancellations.stream().map(CancellationBody::toCancellation).toList();
             return switch (String.valueOf(status)) {
-                case "PAID" -> new Payment(Status.PAID, total, null, cancellationList);
-                case "VIRTUAL_ACCOUNT_ISSUED" -> new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, total, virtualAccount(), cancellationList);
-                default -> new Payment(Status.NOT_PAID, total, null, cancellationList);
+                case "PAID" -> new Payment(Status.PAID, total, null, cancellationList, escrow != null);
+                case "VIRTUAL_ACCOUNT_ISSUED" -> new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, total, virtualAccount(), cancellationList, escrow != null);
+                default -> new Payment(Status.NOT_PAID, total, null, cancellationList, escrow != null);
             };
         }
 
@@ -140,7 +179,34 @@ public class PortOnePaymentGateway implements PaymentGateway {
     record Method(String type, String bank, String accountNumber, String remitteeName, Instant expiredAt) {
     }
 
-    record CancelRequest(long amount, String reason) {
+    // 구매안전서비스 결제에만 온다
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Escrow(String status) {
+    }
+
+    // refundAccount 는 고객 계좌로 돌려줄 때만 보낸다
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record CancelRequest(long amount, String reason, CancelRefundAccount refundAccount) {
+    }
+
+    record CancelRefundAccount(String bank, String number, String holderName) {
+
+        static CancelRefundAccount from(RefundAccount account) {
+            return new CancelRefundAccount(account.getBank().name(), account.getAccountNo(), account.getHolder());
+        }
+    }
+
+    record LogisticsRequest(Logistics logistics) {
+
+        static LogisticsRequest from(Delivery delivery) {
+            String company = delivery.courier() == null ? OTHER_COMPANY : COMPANIES.getOrDefault(delivery.courier(), OTHER_COMPANY);
+            String sentAt = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                delivery.sentAt().truncatedTo(ChronoUnit.SECONDS).atZone(KoreaTimeZoneConfig.ZONE));
+            return new LogisticsRequest(new Logistics(company, delivery.invoiceNumber(), sentAt));
+        }
+    }
+
+    record Logistics(String company, String invoiceNumber, String sentAt) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

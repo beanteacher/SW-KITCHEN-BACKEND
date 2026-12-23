@@ -139,6 +139,14 @@ public class PaymentConfirmService {
             endUnpaid(order, now);
             throw new AppException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
         }
+        if (order.isEscrow() && !payment.escrow()) {
+            // 고객은 구매안전서비스를 골랐는데 업체가 일반 가상계좌를 발급했다. 고른 대로가 아니면 입금받지 않는다
+            log.warn("구매안전서비스가 적용되지 않은 가상계좌라 닫았습니다: order={}", order.getId());
+            paymentGateway.closeVirtualAccount(order.getPortonePaymentId());
+            order.expire();
+            orderStock.release(order);
+            throw new AppException(ErrorCode.PAYMENT_NOT_COMPLETED);
+        }
         PaymentGateway.VirtualAccount account = payment.virtualAccount();
         LocalDateTime depositDueAt = properties.depositDueAt(order.getCreatedAt().toLocalDate(), order.isEstimateOrder());
         // KCP 는 예금주를 주지 않는다. 그때는 당사 이름으로 보인다

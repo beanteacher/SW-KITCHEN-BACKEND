@@ -45,7 +45,7 @@ public class MyPageService {
     }
 
     public void changeMarketing(Long accountId, MyPageDto.MarketingRequest request) {
-        findIdentity(accountId).changeMarketing(request.agreed(), LocalDateTime.now());
+        findIdentity(accountId).changeMarketing(request.agreed(), request.version(), LocalDateTime.now());
     }
 
     /** 다시 한 본인확인이 처음 가입한 사람과 같을 때만 번호를 바꾼다 */

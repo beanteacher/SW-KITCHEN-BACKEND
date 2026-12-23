@@ -14,6 +14,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -46,6 +47,15 @@ public class AdminClaimController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<OrderDto.AdminClaimDetailResponse>> get(@PathVariable Long id) {
         OrderDto.AdminClaimDetailResponse detail = adminClaimService.get(id);
+
+        return ResponseEntity.ok(ApiResponse.success(detail));
+    }
+
+    @PutMapping(value = "/{id}/received-on", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse<OrderDto.AdminClaimDetailResponse>> receive(
+            @PathVariable Long id,
+            @Valid @RequestBody OrderDto.ClaimReceiveRequest request) {
+        OrderDto.AdminClaimDetailResponse detail = adminClaimService.receive(id, request);
 
         return ResponseEntity.ok(ApiResponse.success(detail));
     }

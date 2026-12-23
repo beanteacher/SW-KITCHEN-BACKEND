@@ -58,7 +58,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Transactional
 class SocialLoginControllerTest {
 
-    static final String AGREE = "{\"agreements\":{\"terms\":true,\"privacy\":true,\"marketing\":false}}";
+    static final String AGREE = "{\"agreements\":{\"terms\":true,\"privacy\":true,\"marketing\":false,\"termsVersion\":\"2027-01-01\",\"privacyVersion\":\"2027-01-01\",\"marketingVersion\":\"2027-01-01\"}}";
 
     @Autowired
     MockMvc mvc;

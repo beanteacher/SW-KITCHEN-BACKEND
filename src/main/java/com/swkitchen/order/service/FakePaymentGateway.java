@@ -3,6 +3,7 @@ package com.swkitchen.order.service;
 import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.payment.PaymentGatewayException;
 import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.RefundAccount;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.common.exception.AppException;
@@ -40,10 +41,10 @@ public class FakePaymentGateway implements PaymentGateway {
         SalesOrder order = orderRepository.findByPortonePaymentId(paymentId)
             .orElseThrow(() -> new PaymentGatewayException("가짜 결제사가 모르는 결제 번호입니다: " + paymentId));
         if (order.getPaymentMethod() == PaymentMethod.CARD || deposited.contains(paymentId)) {
-            return new Payment(Status.PAID, order.getTotalAmount(), null, List.of());
+            return new Payment(Status.PAID, order.getTotalAmount(), null, List.of(), order.isEscrow());
         }
         VirtualAccount account = new VirtualAccount("국민은행", "99990000" + order.getId(), null, null);
-        return new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, order.getTotalAmount(), account, List.of());
+        return new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, order.getTotalAmount(), account, List.of(), order.isEscrow());
     }
 
     /** 그 주문의 가상계좌에 고객이 입금한 것으로 표시하고 결제 번호를 돌려준다. 결제 확인은 부르는 쪽이 한다 */
@@ -58,6 +59,16 @@ public class FakePaymentGateway implements PaymentGateway {
     @Override
     public Cancellation cancel(String paymentId, long amount, String reason) {
         return new Cancellation(UUID.randomUUID().toString(), CancelStatus.SUCCEEDED);
+    }
+
+    @Override
+    public Cancellation cancelToAccount(String paymentId, long amount, String reason, RefundAccount refundAccount) {
+        return cancel(paymentId, amount, reason);
+    }
+
+    @Override
+    public void registerDelivery(String paymentId, Delivery delivery) {
+        // 알릴 업체가 없다
     }
 
     @Override

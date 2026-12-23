@@ -1,8 +1,10 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,11 +19,15 @@ import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.security.JwtProvider;
 import com.swkitchen.estimate.domain.Address;
 import com.swkitchen.estimate.domain.BusinessType;
+import com.swkitchen.estimate.domain.Estimate;
+import com.swkitchen.estimate.domain.EstimateItem;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.domain.GasType;
 import com.swkitchen.estimate.domain.KitchenSpec;
 import com.swkitchen.estimate.domain.RequestSheet;
 import com.swkitchen.estimate.domain.StoreState;
+import com.swkitchen.estimate.repository.EstimateItemRepository;
+import com.swkitchen.estimate.repository.EstimateRepository;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.domain.Role;
@@ -100,6 +106,12 @@ class OrderCancelControllerTest {
 
     @Autowired
     EstimateRequestRepository estimateRequestRepository;
+
+    @Autowired
+    EstimateRepository estimateRepository;
+
+    @Autowired
+    EstimateItemRepository estimateItemRepository;
 
     @Autowired
     JwtProvider jwtProvider;
@@ -203,12 +215,11 @@ class OrderCancelControllerTest {
     }
 
     @Test
-    @DisplayName("배송 준비가 끝난 주문과 견적 주문은 409 ORDER_NOT_CANCELABLE")
+    @DisplayName("배송 준비가 끝난 주문과 결제한 주문제작품이 있는 주문은 409 ORDER_NOT_CANCELABLE")
     void notCancelable() throws Exception {
         SalesOrder ready = paidOrder(PaymentMethod.CARD);
         ready.ready(DeliveryMethod.DIRECT);
-        EstimateRequest estimateRequest = estimateRequestRepository.save(EstimateRequest.create(kim, sheet()));
-        SalesOrder estimateOrder = order(PaymentMethod.CARD, estimateRequest);
+        SalesOrder estimateOrder = estimateOrder(true);
         estimateOrder.pay("20261214-0099", LocalDateTime.now());
         em.flush();
 
@@ -218,6 +229,60 @@ class OrderCancelControllerTest {
         cancel(estimateOrder, "{\"version\": %d}".formatted(estimateOrder.getVersion()))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ORDER_NOT_CANCELABLE"));
+    }
+
+    @Test
+    @DisplayName("주문제작품이 없는 견적 주문은 결제한 뒤에도 고객이 취소하고, 그 견적도 취소된다")
+    void cancelPaidEstimateOrder() throws Exception {
+        SalesOrder order = estimateOrder(false);
+        order.pay("20261214-0099", LocalDateTime.now());
+        order.getEstimateRequest().markOrdered();
+        stockIce.sell(1);
+        em.flush();
+        given(paymentGateway.cancel(order.getPortonePaymentId(), 890_000, "고객 주문 취소"))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.SUCCEEDED));
+
+        cancel(order, "{\"version\": %d}".formatted(order.getVersion()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        assertThat(stock()).containsEntry("stock_qty", 3).containsEntry("reserved_qty", 0);
+        assertThat(jdbc.queryForObject("SELECT status FROM estimate_request", String.class)).isEqualTo("CANCELED");
+    }
+
+    @Test
+    @DisplayName("입금 전 견적 주문은 주문제작품이 있어도 취소하고, 견적은 견적 완료로 남아 다시 결제할 수 있다")
+    void cancelAwaitingEstimateOrder() throws Exception {
+        SalesOrder order = estimateOrder(true);
+        order.awaitDeposit("20261214-0099", "국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().plusDays(6));
+        em.flush();
+
+        cancel(order, "{\"version\": %d}".formatted(order.getVersion())).andExpect(status().isOk());
+
+        // 견적이 잡아 둔 수량도 그대로다
+        assertThat(stock()).containsEntry("reserved_qty", 1);
+        assertThat(jdbc.queryForObject("SELECT status FROM estimate_request", String.class)).isEqualTo("QUOTED");
+        verify(paymentGateway).closeVirtualAccount(order.getPortonePaymentId());
+    }
+
+    @Test
+    @DisplayName("구매안전서비스로 낸 주문: 환불 계좌가 필요하고, 직원 이체 없이 포트원이 그 계좌로 돌려준다")
+    void cancelEscrow() throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.VIRTUAL_ACCOUNT);
+        order.useEscrow();
+        em.flush();
+        given(paymentGateway.cancelToAccount(eq("pay-1"), eq(890_000L), eq("고객 주문 취소"), any()))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.REQUESTED));
+
+        cancel(order, "{\"version\": %d}".formatted(order.getVersion()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("REFUND_ACCOUNT_REQUIRED"));
+        cancel(order, "{\"version\": %d, %s}".formatted(order.getVersion(), ACCOUNT))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.refunds[0].status").value("PENDING"));
+
+        Map<String, Object> refund = jdbc.queryForMap("SELECT method, status, refund_account_no_enc FROM sales_order_refund");
+        assertThat(refund).containsEntry("method", "ESCROW").containsEntry("status", "PENDING").containsEntry("refund_account_no_enc", null);
     }
 
     @Test
@@ -302,6 +367,28 @@ class OrderCancelControllerTest {
         order.pay("20261214-%04d".formatted(seq), LocalDateTime.now());
         stockIce.sell(1);
         em.flush();
+        return order;
+    }
+
+    /** 재고품 1개짜리 견적 주문. custom 이면 주문제작품 줄도 있다 */
+    private SalesOrder estimateOrder(boolean custom) {
+        EstimateRequest estimateRequest = EstimateRequest.create(kim, sheet());
+        estimateRequest.changeStaff(accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF)));
+        estimateRequest.quote();
+        SalesOrder order = order(PaymentMethod.CARD, estimateRequestRepository.save(estimateRequest));
+        if (custom) {
+            Estimate estimate = estimateRepository.save(Estimate.create(
+                estimateRequest,
+                estimateRequest.getSheet().getKitchen(),
+                estimateRequest.getSheet().getAddress(),
+                null,
+                null,
+                890_000,
+                estimateRequest.getStaff(),
+                LocalDateTime.now()));
+            EstimateItem line = estimateItemRepository.save(EstimateItem.custom(estimate, 2, "맞춤 싱크대", "2400*700*850", 1, 1_200_000));
+            itemRepository.save(SalesOrderItem.fromEstimate(order, line));
+        }
         return order;
     }
 

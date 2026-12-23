@@ -171,6 +171,20 @@ class EstimateOrderControllerTest {
     }
 
     @Test
+    @DisplayName("견적서에 주문제작품이 있으면 취소·반품 제한 동의가 있어야 하고, 동의한 시각을 주문에 남긴다")
+    void customAgreement() throws Exception {
+        order(kim, body(QUOTED_AT).replace("\"customAgreed\":true,", ""))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("CUSTOM_AGREEMENT_REQUIRED"))
+            .andExpect(jsonPath("$.message").value("주문제작품 안내에 동의해 주세요."));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sales_order", Integer.class)).isZero();
+
+        order(kim, body(QUOTED_AT)).andExpect(status().isCreated());
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT custom_agreed_at FROM sales_order", LocalDateTime.class)).isNotNull();
+    }
+
+    @Test
     @DisplayName("계좌 입금이면 입금 기한은 주문한 날부터 7일째 되는 날 자정이다")
     void depositDueAt() throws Exception {
         order(kim, body(QUOTED_AT).replace("\"CARD\"", "\"VIRTUAL_ACCOUNT\""))
@@ -309,7 +323,7 @@ class EstimateOrderControllerTest {
 
     private String body(LocalDateTime basedOn) {
         return """
-            {"estimateRequestId":%d,"basedOn":"%s","paymentMethod":"CARD","recipientName":"김주방","recipientPhone":"01099998888",
+            {"estimateRequestId":%d,"basedOn":"%s","customAgreed":true,"paymentMethod":"CARD","recipientName":"김주방","recipientPhone":"01099998888",
              "zipCode":"12773","address":"경기 광주시 오포읍 문형산길 00","addressDetail":"1층"}
             """.formatted(request.getId(), basedOn);
     }

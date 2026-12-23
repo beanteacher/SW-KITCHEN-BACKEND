@@ -21,6 +21,7 @@ import com.swkitchen.member.domain.Gender;
 import com.swkitchen.member.domain.Role;
 import com.swkitchen.member.domain.SocialAccount;
 import com.swkitchen.member.domain.SocialProvider;
+import com.swkitchen.member.dto.SignupDto;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.member.repository.SocialAccountRepository;
@@ -125,13 +126,14 @@ class MyPageControllerTest {
         mvc.perform(patch("/api/v1/member/me/marketing")
                 .cookie(accessToken(kim))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"agreed\":false}"))
+                .content("{\"agreed\":false,\"version\":\"2027-02-01\"}"))
             .andExpect(status().isOk());
         em.flush();
         em.clear();
 
         AccountIdentity identity = accountIdentityRepository.findById(kim.getId()).orElseThrow();
         assertThat(identity.isMarketingAgreed()).isFalse();
+        assertThat(identity.getMarketingVersion()).isEqualTo("2027-02-01");
         assertThat(identity.getMarketingChangedAt()).isAfterOrEqualTo(before);
     }
 
@@ -201,7 +203,7 @@ class MyPageControllerTest {
         Cookie access = mvc.perform(post("/api/v1/member")
                 .cookie(verified)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"userId\":\"kitchen01\",\"password\":\"abcd123!\",\"agreements\":{\"terms\":true,\"privacy\":true,\"marketing\":false}}"))
+                .content("{\"userId\":\"kitchen01\",\"password\":\"abcd123!\",\"agreements\":{\"terms\":true,\"privacy\":true,\"marketing\":false,\"termsVersion\":\"2027-01-01\",\"privacyVersion\":\"2027-01-01\",\"marketingVersion\":\"2027-01-01\"}}"))
             .andExpect(status().isCreated())
             .andReturn().getResponse().getCookie("access_token");
 
@@ -219,14 +221,18 @@ class MyPageControllerTest {
     }
 
     @Test
-    @DisplayName("마케팅 동의 값이 없으면 400 이고 그 문구를 알린다")
+    @DisplayName("마케팅 동의 값이 없거나 본문 버전이 시행일이 아니면 400 이고 그 문구를 알린다")
     void marketingValidation() throws Exception {
-        ResultActions result = mvc.perform(patch("/api/v1/member/me/marketing")
+        expectFieldError(changeMarketing("{\"agreed\":null,\"version\":\"2027-01-01\"}"), "agreed", "동의 여부를 골라 주세요.");
+        expectFieldError(changeMarketing("{\"agreed\":true}"), "version", SignupDto.POLICY_VERSION_MESSAGE);
+        expectFieldError(changeMarketing("{\"agreed\":true,\"version\":\"1판\"}"), "version", SignupDto.POLICY_VERSION_MESSAGE);
+    }
+
+    private ResultActions changeMarketing(String body) throws Exception {
+        return mvc.perform(patch("/api/v1/member/me/marketing")
             .cookie(accessToken(kim))
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"agreed\":null}"));
-
-        expectFieldError(result, "agreed", "동의 여부를 골라 주세요.");
+            .content(body));
     }
 
     @Test

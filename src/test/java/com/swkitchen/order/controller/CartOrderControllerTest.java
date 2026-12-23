@@ -1,6 +1,7 @@
 package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
@@ -150,6 +151,25 @@ class CartOrderControllerTest {
             .containsExactly("업소용 냉장고 45박스", "제빙기 50kg");
         assertThat(reserved(usedIce)).isEqualTo(1);
         assertThat(reserved(fridge)).isZero();
+    }
+
+    @Test
+    @DisplayName("구매안전서비스는 계좌 입금일 때만 붙는다. 결제 창에 줄 품목은 수량을 곱하기 전 단가다")
+    void escrow() throws Exception {
+        String options = "[%d, %d]".formatted(fridge.getId(), usedIce.getId());
+
+        order(kim, body(options, 4_490_000, "VIRTUAL_ACCOUNT", null).replace("{\"optionIds\"", "{\"escrow\":true,\"optionIds\""))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.escrow").value(true))
+            .andExpect(jsonPath("$.data.products[*].name").value(contains("업소용 냉장고 45박스", "제빙기 50kg")))
+            .andExpect(jsonPath("$.data.products[*].amount").value(contains(1_800_000, 890_000)))
+            .andExpect(jsonPath("$.data.products[*].quantity").value(contains(2, 1)));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT escrow FROM sales_order", Boolean.class)).isTrue();
+
+        order(kim, body("[%d]".formatted(fridge.getId()), 3_600_000, "CARD", null).replace("{\"optionIds\"", "{\"escrow\":true,\"optionIds\""))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.escrow").value(false));
     }
 
     @Test

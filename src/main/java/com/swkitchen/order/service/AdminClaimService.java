@@ -3,21 +3,18 @@ package com.swkitchen.order.service;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
-import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.member.domain.Account;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.order.domain.ClaimStatus;
 import com.swkitchen.order.domain.ClaimType;
-import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.RefundAccount;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderClaim;
 import com.swkitchen.order.domain.SalesOrderClaimItem;
-import com.swkitchen.order.domain.SalesOrderRefund;
 import com.swkitchen.order.dto.OrderDto;
 import com.swkitchen.order.repository.SalesOrderClaimRepository;
-import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -35,10 +32,9 @@ public class AdminClaimService {
 
     private final SalesOrderClaimRepository claimRepository;
     private final SalesOrderRepository orderRepository;
-    private final SalesOrderRefundRepository refundRepository;
     private final AccountRepository accountRepository;
     private final OrderStock orderStock;
-    private final PaymentGateway paymentGateway;
+    private final OrderService orderService;
 
     /** 신청 탭은 먼저 온 신청부터, 승인·거절 탭은 최근 처리순 */
     @Transactional(readOnly = true)
@@ -60,8 +56,20 @@ public class AdminClaimService {
         return OrderDto.AdminClaimDetailResponse.from(claim);
     }
 
+    /** [도착일 저장]. 처리하기 전까지 고칠 수 있다. 환불 기한은 이날부터 3영업일이다 */
+    public OrderDto.AdminClaimDetailResponse receive(Long id, OrderDto.ClaimReceiveRequest request) {
+        SalesOrderClaim claim = lockRequested(id);
+        if (request.receivedOn().isAfter(LocalDate.now()) || request.receivedOn().isBefore(claim.getCreatedAt().toLocalDate())) {
+            throw new AppException(ErrorCode.CLAIM_RECEIVED_ON_INVALID);
+        }
+        claim.receive(request.receivedOn());
+        claimRepository.flush();
+
+        return OrderDto.AdminClaimDetailResponse.from(claim);
+    }
+
     /**
-     * 승인. 반품은 품목 금액을 돌려주고(카드는 포트원 부분 취소, 계좌 입금은 환불 대기) 돌아온 재고품·중고품을 재고로 되돌린다.
+     * 승인. 반품은 품목 금액을 돌려주고 돌아온 재고품·중고품을 재고로 되돌린다.
      * 교환은 돈이 오가지 않고, 보낼 재고품·중고품의 보이는 수량이 모자라면 승인하지 않는다.
      * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 신청은 신청 상태 그대로다
      */
@@ -88,12 +96,7 @@ public class AdminClaimService {
         // DB 오류를 포트원을 부르기 전에 드러낸다
         claimRepository.flush();
 
-        if (order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT) {
-            refundRepository.save(SalesOrderRefund.transfer(order, claim, amount, refundAccount));
-        } else {
-            PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), amount, RETURN_REASON);
-            refundRepository.save(OrderService.cardRefund(order, claim, amount, cancellation, now));
-        }
+        orderService.refund(order, claim, amount, refundAccount, RETURN_REASON);
         return OrderDto.AdminClaimDetailResponse.from(claim);
     }
 

@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,6 +54,9 @@ public class SalesOrderClaim {
     // 계좌 입금으로 낸 주문의 반품만. 승인·거절하면 지운다
     @Embedded
     private RefundAccount refundAccount;
+
+    // 반품·교환 상품이 도착한 날. 환불 기한을 이날부터 센다
+    private LocalDate receivedOn;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
@@ -95,8 +99,20 @@ public class SalesOrderClaim {
         return claim;
     }
 
-    /** 승인하면 계좌는 환불 줄로 옮겨 가고 신청에서는 지운다 */
+    public void receive(LocalDate receivedOn) {
+        this.receivedOn = receivedOn;
+    }
+
+    /** 반품 상품을 돌려받았을 때만 있다 */
+    public LocalDate refundDueOn() {
+        return claimType == ClaimType.RETURN && receivedOn != null ? RefundDeadline.from(receivedOn) : null;
+    }
+
+    /** 승인하면 계좌는 환불 줄로 옮겨 가고 신청에서는 지운다. 도착일을 적지 않았으면 승인한 날로 둔다 */
     public void approve(Account staff, LocalDateTime at) {
+        if (receivedOn == null) {
+            this.receivedOn = at.toLocalDate();
+        }
         this.status = ClaimStatus.APPROVED;
         process(staff, at);
     }

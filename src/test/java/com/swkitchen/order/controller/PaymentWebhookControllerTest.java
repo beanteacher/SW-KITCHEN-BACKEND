@@ -189,7 +189,7 @@ class PaymentWebhookControllerTest {
     @Test
     @DisplayName("처리 중이던 카드 환불은 취소 완료 웹훅이 오면 포트원 쪽 환불 완료가 된다")
     void cardRefundSucceeded() throws Exception {
-        canceledWithPendingCardRefund();
+        canceledWithPendingRefund();
         given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.SUCCEEDED));
 
         webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
@@ -202,9 +202,26 @@ class PaymentWebhookControllerTest {
     }
 
     @Test
+    @DisplayName("처리 중이던 구매안전서비스 환불도 취소 완료 웹훅이 오면 포트원 쪽 환불 완료가 된다")
+    void escrowRefundSucceeded() throws Exception {
+        jdbc.update("UPDATE sales_order SET payment_method = 'VIRTUAL_ACCOUNT', escrow = TRUE WHERE id = ?", order.getId());
+        em.refresh(order);
+        canceledWithPendingRefund();
+        given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.SUCCEEDED));
+
+        webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForMap("SELECT method, status, completed_source FROM sales_order_refund"))
+            .containsEntry("method", "ESCROW")
+            .containsEntry("status", "DONE")
+            .containsEntry("completed_source", "PORTONE");
+    }
+
+    @Test
     @DisplayName("처리 중이던 카드 취소가 실패로 끝나면 환불 대기로 두고 결제 취소 실패 기록에 남긴다")
     void cardRefundFailed() throws Exception {
-        canceledWithPendingCardRefund();
+        canceledWithPendingRefund();
         given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.FAILED));
 
         webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
@@ -220,7 +237,7 @@ class PaymentWebhookControllerTest {
     @Test
     @DisplayName("아직 처리 중이면 환불 대기 그대로 두고 기록도 남기지 않는다")
     void cardRefundStillRequested() throws Exception {
-        canceledWithPendingCardRefund();
+        canceledWithPendingRefund();
         given(paymentGateway.fetch("ord_webhook")).willReturn(cancelledPayment(PaymentGateway.CancelStatus.REQUESTED));
 
         webhook(event("Transaction.Cancelled", "ord_webhook"), true).andExpect(status().isOk());
@@ -230,12 +247,12 @@ class PaymentWebhookControllerTest {
         assertThat(recorded.list).isEmpty();
     }
 
-    /** 카드로 결제한 뒤 고객이 취소했고, 포트원이 취소를 처리 중이라고 답한 주문 */
-    private void canceledWithPendingCardRefund() {
+    /** 결제한 뒤 고객이 취소했고, 포트원이 취소를 처리 중이라고 답한 주문 */
+    private void canceledWithPendingRefund() {
         LocalDateTime now = LocalDateTime.now();
         order.pay("20261214-0001", now);
         order.cancel(null, null, now);
-        refundRepository.save(SalesOrderRefund.cardPending(order, null, 1_800_000, "cancel-1"));
+        refundRepository.save(SalesOrderRefund.portOnePending(order, null, 1_800_000, "cancel-1"));
         em.flush();
     }
 

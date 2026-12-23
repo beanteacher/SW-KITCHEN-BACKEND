@@ -3,6 +3,7 @@ package com.swkitchen.order.service;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.estimate.domain.EstimateRequest;
 import com.swkitchen.estimate.repository.EstimateRequestRepository;
 import com.swkitchen.estimate.service.EstimateService;
@@ -45,6 +46,7 @@ public class AdminOrderService {
     private final EstimateService estimateService;
     private final OrderService orderService;
     private final SalesOrderRefundRepository refundRepository;
+    private final PaymentGateway paymentGateway;
 
     @Transactional(readOnly = true)
     public PageResponse<OrderDto.AdminSummaryResponse> search(OrderDto.AdminSearchRequest request, Pageable pageable) {
@@ -84,17 +86,33 @@ public class AdminOrderService {
             orderRepository.flush();
             return OrderDto.AdminDetailResponse.from(order);
         }
-        return recordChange(staffId, order);
+        OrderDto.AdminDetailResponse detail = recordChange(staffId, order);
+        registerEscrowDelivery(order, order.getCourier(), order.getTrackingNo());
+        return detail;
     }
 
-    /** [배송 완료]. 이날부터 7일 동안 고객이 반품·교환을 신청할 수 있다 */
+    /**
+     * [배송 완료]. 고객 반품·교환 신청 기간이 이날부터 시작한다.
+     * 직접 배달은 운송장이 없어, 구매안전서비스 주문이면 이때 주문 번호로 배송을 알린다
+     */
     public OrderDto.AdminDetailResponse deliver(Long staffId, Long id, OrderDto.VersionRequest request) {
         SalesOrder order = lockVisible(id, request.version());
         if (!order.canDeliver()) {
             throw new AppException(ErrorCode.ORDER_STATUS_CHANGE_NOT_ALLOWED);
         }
         order.deliver(LocalDateTime.now());
-        return recordChange(staffId, order);
+        OrderDto.AdminDetailResponse detail = recordChange(staffId, order);
+        if (order.getDeliveryMethod() == DeliveryMethod.DIRECT) {
+            registerEscrowDelivery(order, null, order.getOrderNo());
+        }
+        return detail;
+    }
+
+    // 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
+    private void registerEscrowDelivery(SalesOrder order, String courier, String invoiceNumber) {
+        if (order.isEscrow()) {
+            paymentGateway.registerDelivery(order.getPortonePaymentId(), new PaymentGateway.Delivery(courier, invoiceNumber, LocalDateTime.now()));
+        }
     }
 
     /**
@@ -110,7 +128,7 @@ public class AdminOrderService {
         if (!order.isCancelableByStaff()) {
             throw new AppException(ErrorCode.ORDER_NOT_CANCELABLE);
         }
-        if (order.refundsByTransfer() && request.refundAccount() == null) {
+        if (order.needsRefundAccount() && request.refundAccount() == null) {
             throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
         }
         if (estimateRequest != null) {

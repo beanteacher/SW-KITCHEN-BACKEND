@@ -145,7 +145,7 @@ class SalesOrderClaimRefundRepositoryTest {
     @Test
     @DisplayName("카드 환불은 포트원 취소 번호와 함께 바로 환불 완료로 남는다")
     void cardRefund() {
-        refundRepository.saveAndFlush(SalesOrderRefund.card(order, null, 1_500_000, "cancel-1", NOW));
+        refundRepository.saveAndFlush(SalesOrderRefund.portOne(order, null, 1_500_000, "cancel-1", NOW));
         em.clear();
 
         SalesOrderRefund saved = orderRepository.findById(order.getId()).orElseThrow().getRefunds().get(0);
@@ -180,7 +180,7 @@ class SalesOrderClaimRefundRepositoryTest {
     @DisplayName("계좌는 이체 환불이 대기일 때만 남는다. 카드 환불은 처리 중(대기)일 수 있지만 포트원 취소 번호가 꼭 있다")
     void refundConstraints() {
         SalesOrderRefund transfer = refundRepository.saveAndFlush(SalesOrderRefund.transfer(order, null, 750_000, account()));
-        SalesOrderRefund card = refundRepository.saveAndFlush(SalesOrderRefund.cardPending(order, null, 750_000, "cancel-1"));
+        SalesOrderRefund card = refundRepository.saveAndFlush(SalesOrderRefund.portOnePending(order, null, 750_000, "cancel-1"));
 
         assertThatThrownBy(() -> jdbc.update(
             "UPDATE sales_order_refund SET status = 'DONE', completed_source = 'STAFF', completed_at = NOW() WHERE id = ?",
@@ -193,9 +193,9 @@ class SalesOrderClaimRefundRepositoryTest {
     @Test
     @DisplayName("같은 포트원 취소 번호로 두 번 남길 수 없다")
     void uniqueCancellation() {
-        refundRepository.saveAndFlush(SalesOrderRefund.card(order, null, 750_000, "cancel-1", NOW));
+        refundRepository.saveAndFlush(SalesOrderRefund.portOne(order, null, 750_000, "cancel-1", NOW));
 
-        assertThatThrownBy(() -> refundRepository.saveAndFlush(SalesOrderRefund.card(order, null, 750_000, "cancel-1", NOW)))
+        assertThatThrownBy(() -> refundRepository.saveAndFlush(SalesOrderRefund.portOne(order, null, 750_000, "cancel-1", NOW)))
             .isInstanceOf(DataIntegrityViolationException.class);
     }
 

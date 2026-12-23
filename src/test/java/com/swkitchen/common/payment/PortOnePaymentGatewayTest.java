@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.swkitchen.order.domain.Bank;
+import com.swkitchen.order.domain.RefundAccount;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -100,6 +102,38 @@ class PortOnePaymentGatewayTest {
             new PaymentGateway.Cancellation("c-1", PaymentGateway.CancelStatus.SUCCEEDED),
             new PaymentGateway.Cancellation("c-2", PaymentGateway.CancelStatus.FAILED),
             new PaymentGateway.Cancellation("c-3", PaymentGateway.CancelStatus.REQUESTED));
+    }
+
+    @Test
+    @DisplayName("escrow 가 온 결제만 구매안전서비스 결제로 본다")
+    void escrow() throws Exception {
+        assertThat(read("{\"status\":\"PAID\",\"amount\":{\"total\":1000},\"escrow\":{\"status\":\"REGISTERED\"}}").toPayment().escrow()).isTrue();
+        assertThat(read("{\"status\":\"PAID\",\"amount\":{\"total\":1000}}").toPayment().escrow()).isFalse();
+    }
+
+    @Test
+    @DisplayName("취소 요청: 돌려줄 계좌가 있을 때만 refundAccount 를 보낸다")
+    void cancelRequest() throws Exception {
+        PortOnePaymentGateway.CancelRequest toAccount = new PortOnePaymentGateway.CancelRequest(
+            1_000,
+            "반품 승인",
+            PortOnePaymentGateway.CancelRefundAccount.from(RefundAccount.of(Bank.KOOKMIN, "12345678901234", "김주방")));
+
+        assertThat(OBJECT_MAPPER.writeValueAsString(new PortOnePaymentGateway.CancelRequest(1_000, "반품 승인", null)))
+            .isEqualTo("{\"amount\":1000,\"reason\":\"반품 승인\"}");
+        assertThat(OBJECT_MAPPER.writeValueAsString(toAccount))
+            .contains("\"refundAccount\":{\"bank\":\"KOOKMIN\",\"number\":\"12345678901234\",\"holderName\":\"김주방\"}");
+    }
+
+    @Test
+    @DisplayName("배송 등록: 택배사 이름을 포트원 코드로 바꾸고, 직접 배달은 ETC 로 보낸다. 보낸 시각은 초까지 적는다")
+    void logistics() {
+        LocalDateTime sentAt = LocalDateTime.of(2026, 12, 23, 11, 0);
+
+        assertThat(PortOnePaymentGateway.LogisticsRequest.from(new PaymentGateway.Delivery("CJ대한통운", "684912345678", sentAt)).logistics())
+            .isEqualTo(new PortOnePaymentGateway.Logistics("CJ", "684912345678", "2026-12-23T11:00:00+09:00"));
+        assertThat(PortOnePaymentGateway.LogisticsRequest.from(new PaymentGateway.Delivery(null, "20261223-0001", sentAt)).logistics().company())
+            .isEqualTo("ETC");
     }
 
     private static PortOnePaymentGateway.PaymentResponse read(String body) throws Exception {

@@ -2,10 +2,16 @@ package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -25,6 +31,7 @@ import com.swkitchen.order.domain.DeliveryMethod;
 import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.Recipient;
 import com.swkitchen.order.domain.RefundAccount;
+import com.swkitchen.order.domain.RefundDeadline;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderClaim;
 import com.swkitchen.order.domain.SalesOrderClaimItem;
@@ -43,11 +50,13 @@ import com.swkitchen.product.repository.ProductOptionRepository;
 import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -221,6 +230,54 @@ class AdminClaimControllerTest {
     }
 
     @Test
+    @DisplayName("구매안전서비스 반품 승인: 신청 때 받은 계좌를 포트원에 넘겨 돌려주고 직원 이체 목록에는 올리지 않는다")
+    void approveEscrowReturn() throws Exception {
+        SalesOrder order = deliveredOrder(PaymentMethod.VIRTUAL_ACCOUNT);
+        order.useEscrow();
+        SalesOrderClaim claim = claim(order, ClaimType.RETURN, account(), 1);
+        em.flush();
+        given(paymentGateway.cancelToAccount(eq(order.getPortonePaymentId()), eq(300_000L), eq("반품 승인"), any()))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.SUCCEEDED));
+        em.clear();
+
+        approve(claim).andExpect(status().isOk());
+        em.flush();
+
+        assertThat(jdbc.queryForMap("SELECT method, status FROM sales_order_refund")).containsEntry("method", "ESCROW").containsEntry("status", "DONE");
+        ArgumentCaptor<RefundAccount> account = ArgumentCaptor.forClass(RefundAccount.class);
+        verify(paymentGateway).cancelToAccount(anyString(), anyLong(), anyString(), account.capture());
+        assertThat(account.getValue().getAccountNo()).isEqualTo("12345678901234");
+    }
+
+    @Test
+    @DisplayName("도착일: 신청일부터 오늘까지만 받고, 반품이면 3영업일 뒤를 환불 기한으로 준다. 처리한 뒤에는 바꿀 수 없다")
+    void receive() throws Exception {
+        SalesOrderClaim claim = claim(deliveredOrder(PaymentMethod.VIRTUAL_ACCOUNT), ClaimType.RETURN, account(), 1);
+        em.flush();
+        em.clear();
+        LocalDate today = LocalDate.now();
+
+        CartOrderControllerTest.expectFieldError(receive(claim, "null"), "receivedOn", "도착일을 골라 주세요.");
+        receive(claim, "\"%s\"".formatted(today.plusDays(1)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("CLAIM_RECEIVED_ON_INVALID"))
+            .andExpect(jsonPath("$.message").value("도착일은 신청일부터 오늘까지 고를 수 있습니다."));
+        receive(claim, "\"%s\"".formatted(today.minusDays(1)))
+            .andExpect(jsonPath("$.code").value("CLAIM_RECEIVED_ON_INVALID"));
+        receive(claim, "\"%s\"".formatted(today))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.receivedOn").value(today.toString()))
+            .andExpect(jsonPath("$.data.refundDueOn").value(RefundDeadline.from(today).toString()));
+
+        approve(claim).andExpect(status().isOk());
+        receive(claim, "\"%s\"".formatted(today))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("CLAIM_ALREADY_PROCESSED"));
+        mvc.perform(get("/api/v1/admin/order/refund").cookie(accessToken()))
+            .andExpect(jsonPath("$.data.content[0].dueOn").value(RefundDeadline.from(today).toString()));
+    }
+
+    @Test
     @DisplayName("교환 승인: 보낼 중고품의 보이는 수량이 모자라면 409 CLAIM_STOCK_SHORT, 넉넉하면 승인하고 재고는 그대로다")
     void approveExchange() throws Exception {
         SalesOrderClaim claim = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 2);
@@ -265,6 +322,13 @@ class AdminClaimControllerTest {
 
         CartOrderControllerTest.expectFieldError(reject(claim, "가".repeat(501)), "reason", "거절 사유는 500자 이하입니다.");
         reject(claim, "가".repeat(500)).andExpect(status().isOk());
+    }
+
+    private ResultActions receive(SalesOrderClaim claim, String receivedOn) throws Exception {
+        return mvc.perform(put("/api/v1/admin/order-claim/" + claim.getId() + "/received-on")
+            .cookie(accessToken())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"receivedOn\":" + receivedOn + "}"));
     }
 
     private ResultActions approve(SalesOrderClaim claim) throws Exception {

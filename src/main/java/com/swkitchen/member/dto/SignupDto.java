@@ -19,6 +19,10 @@ public class SignupDto {
     public static final String USER_ID_PATTERN = "^[a-z0-9]{4,20}$";
     public static final String USER_ID_MESSAGE = "아이디는 영문 소문자·숫자 4~20자입니다.";
 
+    /** 약관·동의 본문의 버전은 시행일이다 (2027-01-01) */
+    public static final String POLICY_VERSION_PATTERN = "^\\d{4}-\\d{2}-\\d{2}$";
+    public static final String POLICY_VERSION_MESSAGE = "약관을 불러오지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.";
+
     // ── API 요청·응답 (Request / Response) ──
 
     public record UserIdCheckRequest(
@@ -56,9 +60,13 @@ public class SignupDto {
             @NotEmpty(message = "새 비밀번호를 입력해 주세요.") @CustomerPassword String newPassword) {
     }
 
+    /** 버전은 고객이 본 본문의 시행일이다. 화면이 보여 준 본문 그대로 남기려고 화면이 보낸다 */
     public record Agreements(
             @AssertTrue(message = "이용약관에 동의해 주세요.") boolean terms,
             @AssertTrue(message = "개인정보 수집·이용에 동의해 주세요.") boolean privacy,
-            boolean marketing) {
+            boolean marketing,
+            @NotNull(message = POLICY_VERSION_MESSAGE) @Pattern(regexp = POLICY_VERSION_PATTERN, message = POLICY_VERSION_MESSAGE) String termsVersion,
+            @NotNull(message = POLICY_VERSION_MESSAGE) @Pattern(regexp = POLICY_VERSION_PATTERN, message = POLICY_VERSION_MESSAGE) String privacyVersion,
+            @NotNull(message = POLICY_VERSION_MESSAGE) @Pattern(regexp = POLICY_VERSION_PATTERN, message = POLICY_VERSION_MESSAGE) String marketingVersion) {
     }
 }

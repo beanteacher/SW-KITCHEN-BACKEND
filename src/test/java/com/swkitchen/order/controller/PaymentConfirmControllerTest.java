@@ -234,6 +234,40 @@ class PaymentConfirmControllerTest {
     }
 
     @Test
+    @DisplayName("구매안전서비스를 골랐는데 일반 계좌가 발급되면 그 계좌를 닫고 주문을 시간 지남으로 바꾼다. 400 PAYMENT_NOT_COMPLETED")
+    void escrowMismatch() throws Exception {
+        Order order = createOrder("VIRTUAL_ACCOUNT", null);
+        em.flush();
+        jdbc.update("UPDATE sales_order SET escrow = TRUE");
+        em.clear();
+        given(paymentGateway.fetch(order.paymentId())).willReturn(issued(false));
+
+        confirm(order.id())
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("PAYMENT_NOT_COMPLETED"));
+        em.flush();
+
+        verify(paymentGateway).closeVirtualAccount(order.paymentId());
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, usedIce.getId())).isZero();
+    }
+
+    @Test
+    @DisplayName("구매안전서비스 계좌가 발급되면 입금 대기가 된다")
+    void escrowIssued() throws Exception {
+        Order order = createOrder("VIRTUAL_ACCOUNT", null);
+        em.flush();
+        jdbc.update("UPDATE sales_order SET escrow = TRUE");
+        em.clear();
+        given(paymentGateway.fetch(order.paymentId())).willReturn(issued(true));
+
+        confirm(order.id())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("AWAITING_DEPOSIT"))
+            .andExpect(jsonPath("$.data.escrow").value(true));
+    }
+
+    @Test
     @DisplayName("가상계좌 발급: 결제사가 예금주를 주지 않으면(KCP) 설정한 당사 이름을 예금주로 적는다")
     void virtualAccountWithoutHolder() throws Exception {
         Order order = createOrder("VIRTUAL_ACCOUNT", null);
@@ -319,6 +353,15 @@ class PaymentConfirmControllerTest {
 
     private ResultActions confirm(Long orderId) throws Exception {
         return mvc.perform(post("/api/v1/order/" + orderId + "/payment").cookie(accessToken(kim)));
+    }
+
+    private static PaymentGateway.Payment issued(boolean escrow) {
+        return new PaymentGateway.Payment(
+            PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
+            2_690_000,
+            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59)),
+            List.of(),
+            escrow);
     }
 
     private static PaymentGateway.Payment paid(long amount) {

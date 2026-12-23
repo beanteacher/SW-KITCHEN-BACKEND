@@ -227,7 +227,7 @@ class WithdrawOrderTest {
         SalesOrder old = paidOrder(ordered);
         SalesOrderClaim claim = claimRepository.save(SalesOrderClaim.create(old, ClaimType.RETURN, ClaimReason.DEFECT, "깨짐", null, LocalDateTime.now()));
         claimItemRepository.save(SalesOrderClaimItem.create(claim, old.getItems().get(0), 1));
-        refundRepository.save(SalesOrderRefund.card(old, claim, 1_000, "cancel-1", LocalDateTime.now()));
+        refundRepository.save(SalesOrderRefund.portOne(old, claim, 1_000, "cancel-1", LocalDateTime.now()));
         SalesOrder recent = paidOrder(null);
         SalesOrder notWithdrawn = paidOrder(null);
         old.detachCustomer();

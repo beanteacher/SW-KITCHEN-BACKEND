@@ -111,21 +111,24 @@ public enum ErrorCode {
     PAYMENT_GATEWAY_ERROR(HttpStatus.BAD_GATEWAY, "결제 확인이 늦어지고 있습니다. 잠시 뒤 주문 내역에서 확인해 주세요."),
     // 견적 완료가 아닌 견적, 또는 이미 입금을 기다리는 주문이 있는 견적의 [결제하기]
     ESTIMATE_NOT_PAYABLE(HttpStatus.CONFLICT, "지금은 결제할 수 없는 견적입니다."),
+    // 견적서에 주문제작품이 있는데 취소·반품 제한에 동의하지 않았다
+    CUSTOM_AGREEMENT_REQUIRED(HttpStatus.BAD_REQUEST, "주문제작품 안내에 동의해 주세요."),
     // 고객이 결제 창을 열었거나 입금을 기다리는 견적은 담당자가 견적서를 고칠 수 없다
     ESTIMATE_PAYMENT_IN_PROGRESS(HttpStatus.CONFLICT, "고객이 결제 중인 견적이라 고칠 수 없습니다."),
-    // 고객: 견적 주문이거나 배송 준비가 끝난 주문. 직원: 배송 완료·이미 취소
+    // 고객: 배송 준비가 끝났거나 결제한 주문제작품이 있는 주문. 직원: 배송 완료·이미 취소
     ORDER_NOT_CANCELABLE(HttpStatus.CONFLICT, "지금은 주문을 취소할 수 없습니다."),
-    // 계좌 입금으로 낸 돈은 직원이 고객 계좌로 이체해 돌려준다
+    // 계좌 입금으로 낸 돈은 고객 계좌로 돌려준다
     REFUND_ACCOUNT_REQUIRED(HttpStatus.BAD_REQUEST, "환불받을 계좌를 입력해 주세요."),
     // 화면을 연 뒤 다른 직원·고객·정리 작업이 주문을 먼저 바꿨다
     ORDER_MODIFIED(HttpStatus.CONFLICT, "주문 상태가 바뀌었습니다. 다시 불러와 주세요."),
     // 지금 상태에서 할 수 없는 배송 처리 (결제 완료가 아닌데 배송 준비 완료, 직접 배달인데 운송장 등록, 견적 주문을 택배로 등)
     ORDER_STATUS_CHANGE_NOT_ALLOWED(HttpStatus.CONFLICT, "이 화면을 연 뒤 다른 사람이 주문 상태를 바꿨습니다. 아무것도 바꾸지 않았습니다."),
-    // 배송 완료가 아니거나 신청 기간이 지났다. 품목 문제(주문제작품·수량 초과)면 errors 에 items[i].quantity 와 남은 수량을 담는다
-    CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "배송 완료일부터 7일이 지나 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
+    // 배송 완료가 아니거나 신청 기간이 지났다. 품목 문제(단순 변심 기간·주문제작품·수량 초과)면 errors 에 items[i].quantity 와 문구를 담는다
+    CLAIM_NOT_ALLOWED(HttpStatus.CONFLICT, "지금은 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."),
     // 배송 완료 전 주문(입금 대기~배송 중)이나 처리 중인 반품·교환 신청이 있다
     WITHDRAW_ORDER_IN_PROGRESS(HttpStatus.CONFLICT, "진행 중인 주문이 있어 탈퇴할 수 없습니다. 주문이 배송 완료되고 반품·교환 처리가 끝난 뒤 다시 시도해 주세요."),
     CLAIM_NOT_FOUND(HttpStatus.NOT_FOUND, "반품·교환 신청을 찾을 수 없습니다."),
+    CLAIM_RECEIVED_ON_INVALID(HttpStatus.BAD_REQUEST, "도착일은 신청일부터 오늘까지 고를 수 있습니다."),
     // 다른 직원이 먼저 승인·거절했다. 화면은 목록을 새로 불러온다
     CLAIM_ALREADY_PROCESSED(HttpStatus.CONFLICT, "다른 사람이 먼저 처리한 신청입니다."),
     // 교환할 재고품·중고품의 보이는 수량이 신청 수량보다 적다

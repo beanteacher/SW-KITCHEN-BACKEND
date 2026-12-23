@@ -136,16 +136,19 @@ class MyOrderControllerTest {
     }
 
     @Test
-    @DisplayName("배송 준비가 끝나면 취소할 수 없고, 배송 완료일로부터 7일까지 반품·교환을 신청할 수 있다")
+    @DisplayName("배송 준비가 끝나면 취소할 수 없고, 배송 완료일로부터 3개월까지 반품·교환을 신청할 수 있다. 단순 변심은 7일까지다")
     void cancelableAndClaimable() throws Exception {
         SalesOrder ready = paidOrder(kim, LocalDateTime.now());
         ready.ready(DeliveryMethod.DIRECT);
         SalesOrder delivered = paidOrder(kim, LocalDateTime.now());
         delivered.ready(DeliveryMethod.DIRECT);
         delivered.deliver(LocalDateTime.now().minusDays(7));
+        SalesOrder defectOnly = paidOrder(kim, LocalDateTime.now());
+        defectOnly.ready(DeliveryMethod.DIRECT);
+        defectOnly.deliver(LocalDateTime.now().minusDays(8));
         SalesOrder tooLate = paidOrder(kim, LocalDateTime.now());
         tooLate.ready(DeliveryMethod.DIRECT);
-        tooLate.deliver(LocalDateTime.now().minusDays(8));
+        tooLate.deliver(LocalDateTime.now().minusMonths(3).minusDays(1));
         em.flush();
 
         mvc.perform(get("/api/v1/order/" + ready.getId()).cookie(accessToken(kim)))
@@ -153,7 +156,11 @@ class MyOrderControllerTest {
             .andExpect(jsonPath("$.data.claimable").value(false));
         mvc.perform(get("/api/v1/order/" + delivered.getId()).cookie(accessToken(kim)))
             .andExpect(jsonPath("$.data.claimable").value(true))
-            .andExpect(jsonPath("$.data.items[0].claimableQty").value(1));
+            .andExpect(jsonPath("$.data.items[0].claimableQty").value(1))
+            .andExpect(jsonPath("$.data.items[0].changeOfMindAllowed").value(true));
+        mvc.perform(get("/api/v1/order/" + defectOnly.getId()).cookie(accessToken(kim)))
+            .andExpect(jsonPath("$.data.claimable").value(true))
+            .andExpect(jsonPath("$.data.items[0].changeOfMindAllowed").value(false));
         mvc.perform(get("/api/v1/order/" + tooLate.getId()).cookie(accessToken(kim)))
             .andExpect(jsonPath("$.data.claimable").value(false))
             .andExpect(jsonPath("$.data.items[0].claimableQty").value(0));

@@ -40,11 +40,12 @@ public class OrderDto {
 
     // ── API 요청·응답 ──
 
-    /** 장바구니 주문의 [결제하기]. 수량은 서버가 장바구니에서 읽고, 주문한 사람은 회원 정보에서 복사한다 */
+    /** 장바구니 주문의 [결제하기]. 수량은 서버가 장바구니에서 읽고, 주문한 사람은 회원 정보에서 복사한다. escrow 는 계좌 입금만 쓰고 카드면 버린다 */
     public record CartOrderRequest(
             @NotEmpty(message = "주문할 상품을 골라 주세요.") @Size(max = 100, message = "한 번에 100개까지 주문할 수 있습니다.") List<@NotNull Long> optionIds,
             @NotNull @Min(1) Long expectedAmount,
             @NotNull(message = "결제 수단을 골라 주세요.") PaymentMethod paymentMethod,
+            Boolean escrow,
             @NotBlank(message = "받는 사람을 입력해 주세요.") @Size(max = 20, message = "받는 사람은 20자 이하입니다.") String recipientName,
             @NotNull(message = "휴대폰 번호를 입력해 주세요.") @Pattern(regexp = "^01\\d{8,9}$", message = "휴대폰 번호 형식이 맞지 않습니다.") String recipientPhone,
             @NotNull(message = "주소를 검색해 주세요.") @Pattern(regexp = "^\\d{5}$", message = "우편번호 형식이 맞지 않습니다.") String zipCode,
@@ -55,6 +56,10 @@ public class OrderDto {
 
         public Recipient toRecipient() {
             return Recipient.of(recipientName, recipientPhone, Address.of(zipCode, address, addressDetail), blankToNull(deliveryRequest));
+        }
+
+        public boolean usesEscrow() {
+            return paymentMethod == PaymentMethod.VIRTUAL_ACCOUNT && Boolean.TRUE.equals(escrow);
         }
     }
 
@@ -92,12 +97,15 @@ public class OrderDto {
 
     /**
      * 견적 주문의 [결제하기]. 품목·금액은 견적서에서 복사한다.
-     * basedOn 은 화면이 본 견적서의 마지막 완료 시각이다. 그 사이 담당자가 다시 완료했으면 거부한다
+     * basedOn 은 화면이 본 견적서의 마지막 완료 시각이다. 그 사이 담당자가 다시 완료했으면 거부한다.
+     * customAgreed 는 견적서에 주문제작품이 있을 때만 필요하다
      */
     public record EstimateOrderRequest(
             @NotNull Long estimateRequestId,
             @NotNull LocalDateTime basedOn,
+            Boolean customAgreed,
             @NotNull(message = "결제 수단을 골라 주세요.") PaymentMethod paymentMethod,
+            Boolean escrow,
             @NotBlank(message = "받는 사람을 입력해 주세요.") @Size(max = 20, message = "받는 사람은 20자 이하입니다.") String recipientName,
             @NotNull(message = "휴대폰 번호를 입력해 주세요.") @Pattern(regexp = "^01\\d{8,9}$", message = "휴대폰 번호 형식이 맞지 않습니다.") String recipientPhone,
             @NotNull(message = "주소를 검색해 주세요.") @Pattern(regexp = "^\\d{5}$", message = "우편번호 형식이 맞지 않습니다.") String zipCode,
@@ -108,6 +116,10 @@ public class OrderDto {
 
         public Recipient toRecipient() {
             return Recipient.of(recipientName, recipientPhone, Address.of(zipCode, address, addressDetail), blankToNull(deliveryRequest));
+        }
+
+        public boolean usesEscrow() {
+            return paymentMethod == PaymentMethod.VIRTUAL_ACCOUNT && Boolean.TRUE.equals(escrow);
         }
     }
 
@@ -130,7 +142,17 @@ public class OrderDto {
             PaymentMethod paymentMethod,
             LocalDateTime payDueAt,
             LocalDateTime virtualAccountDueAt,
-            Customer customer) {
+            Customer customer,
+            boolean escrow,
+            List<PaymentProduct> products) {
+    }
+
+    /** 구매안전서비스 결제 창이 요구하는 상품 줄. amount 는 단가 */
+    public record PaymentProduct(String id, String name, int amount, int quantity) {
+
+        public static PaymentProduct from(SalesOrderItem item) {
+            return new PaymentProduct(String.valueOf(item.getLineNo()), item.getItemName(), item.getUnitPrice(), item.getQuantity());
+        }
     }
 
     /** 포트원이 요구하는 구매자 정보 */
@@ -138,7 +160,7 @@ public class OrderDto {
     }
 
     /**
-     * 주문 상세 (고객). 버튼은 화면이 규칙을 따로 계산하지 않고 cancelable·claimable·claimableQty 로 정한다.
+     * 주문 상세 (고객). 버튼은 화면이 규칙을 따로 계산하지 않고 cancelable·claimable·claimableQty·changeOfMindAllowed 로 정한다.
      * 가격·품명은 주문 때 복사한 값이다
      */
     public record DetailResponse(
@@ -152,6 +174,7 @@ public class OrderDto {
             Long estimateRequestId,
             EstimateName estimateName,
             PaymentMethod paymentMethod,
+            boolean escrow,
             long totalAmount,
             long refundedAmount,
             VirtualAccount virtualAccount,
@@ -177,7 +200,7 @@ public class OrderDto {
         public static DetailResponse of(SalesOrder order, LocalDate today) {
             Recipient recipient = order.getRecipient();
             List<ItemResponse> items = order.getItems().stream()
-                .map(item -> ItemResponse.of(item, order.claimableQty(item, today)))
+                .map(item -> ItemResponse.of(item, order.claimableQty(item, today), order.allowsChangeOfMind(item, today)))
                 .toList();
             List<ClaimResponse> claims = order.getClaims().stream().map(ClaimResponse::from).toList();
             List<RefundResponse> refunds = order.getRefunds().stream().map(RefundResponse::from).toList();
@@ -193,6 +216,7 @@ public class OrderDto {
                 order.isEstimateOrder() ? order.getEstimateRequest().getId() : null,
                 EstimateName.from(order),
                 order.getPaymentMethod(),
+                order.isEscrow(),
                 order.getTotalAmount(),
                 order.getRefundedAmount(),
                 VirtualAccount.from(order),
@@ -305,9 +329,10 @@ public class OrderDto {
             int unitPrice,
             long amount,
             int returnedQty,
-            int claimableQty) {
+            int claimableQty,
+            boolean changeOfMindAllowed) {
 
-        static ItemResponse of(SalesOrderItem item, int claimableQty) {
+        static ItemResponse of(SalesOrderItem item, int claimableQty, boolean changeOfMindAllowed) {
             return new ItemResponse(
                 item.getId(),
                 item.getLineNo(),
@@ -318,7 +343,8 @@ public class OrderDto {
                 item.getUnitPrice(),
                 item.amount(),
                 item.getReturnedQty(),
-                claimableQty);
+                claimableQty,
+                changeOfMindAllowed);
         }
     }
 
@@ -471,7 +497,8 @@ public class OrderDto {
             String bankName,
             String accountNo,
             String holder,
-            LocalDateTime createdAt) {
+            LocalDateTime createdAt,
+            LocalDate dueOn) {
 
         public static PendingRefundResponse from(SalesOrderRefund refund) {
             SalesOrder order = refund.getOrder();
@@ -487,12 +514,17 @@ public class OrderDto {
                 account.getBank().getDisplayName(),
                 account.getAccountNo(),
                 account.getHolder(),
-                refund.getCreatedAt());
+                refund.getCreatedAt(),
+                refund.dueOn());
         }
     }
 
     /** 그 사이 다른 직원이 먼저 끝낸 줄은 skipped 에 담고 건너뛴다 */
     public record RefundCompleteResponse(int completed, List<Long> skipped) {
+    }
+
+    /** 반품·교환 상품이 도착한 날 */
+    public record ClaimReceiveRequest(@NotNull(message = "도착일을 골라 주세요.") LocalDate receivedOn) {
     }
 
     /** 반품·교환 [거절] */
@@ -510,6 +542,8 @@ public class OrderDto {
             List<ClaimLine> items,
             ClaimType claimType,
             ClaimReason reasonType,
+            LocalDate receivedOn,
+            LocalDate refundDueOn,
             LocalDateTime processedAt) {
 
         public static AdminClaimSummaryResponse from(SalesOrderClaim claim) {
@@ -526,6 +560,8 @@ public class OrderDto {
                 items,
                 claim.getClaimType(),
                 claim.getReasonType(),
+                claim.getReceivedOn(),
+                claim.refundDueOn(),
                 claim.getProcessedAt());
         }
     }
@@ -544,6 +580,8 @@ public class OrderDto {
             ClaimReason reasonType,
             String reasonDetail,
             boolean hasRefundAccount,
+            LocalDate receivedOn,
+            LocalDate refundDueOn,
             LocalDateTime createdAt,
             LocalDateTime processedAt,
             String processedByName,
@@ -551,6 +589,7 @@ public class OrderDto {
             Long orderId,
             String orderNo,
             PaymentMethod paymentMethod,
+            boolean escrow,
             String ordererName,
             String ordererPhone,
             DeliveryMethod deliveryMethod,
@@ -578,6 +617,8 @@ public class OrderDto {
                 claim.getReasonType(),
                 claim.getReasonDetail(),
                 hasRefundAccount,
+                claim.getReceivedOn(),
+                claim.refundDueOn(),
                 claim.getCreatedAt(),
                 claim.getProcessedAt(),
                 processedByName,
@@ -585,6 +626,7 @@ public class OrderDto {
                 order.getId(),
                 order.getOrderNo(),
                 order.getPaymentMethod(),
+                order.isEscrow(),
                 order.getOrdererName(),
                 order.getOrdererPhone(),
                 order.getDeliveryMethod(),
@@ -646,9 +688,11 @@ public class OrderDto {
             Long estimateRequestId,
             EstimateName estimateName,
             String estimateStaffName,
+            LocalDateTime customAgreedAt,
             String ordererName,
             String ordererPhone,
             PaymentMethod paymentMethod,
+            boolean escrow,
             long totalAmount,
             long refundedAmount,
             VirtualAccount virtualAccount,
@@ -689,9 +733,11 @@ public class OrderDto {
                 order.isEstimateOrder() ? order.getEstimateRequest().getId() : null,
                 EstimateName.from(order),
                 staffNameOf(order),
+                order.getCustomAgreedAt(),
                 order.getOrdererName(),
                 order.getOrdererPhone(),
                 order.getPaymentMethod(),
+                order.isEscrow(),
                 order.getTotalAmount(),
                 order.getRefundedAmount(),
                 VirtualAccount.from(order),

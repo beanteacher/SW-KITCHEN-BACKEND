@@ -204,21 +204,41 @@ class OrderClaimControllerTest {
     }
 
     @Test
-    @DisplayName("배송 완료 전이거나 배송 완료 7일이 지난 주문은 409 CLAIM_NOT_ALLOWED")
+    @DisplayName("배송 완료 전이거나 배송 완료 3개월이 지난 주문은 불량·파손이어도 409 CLAIM_NOT_ALLOWED")
     void windowClosed() throws Exception {
         SalesOrder notDelivered = paidOrder(PaymentMethod.CARD);
-        SalesOrder tooLate = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusDays(8));
+        SalesOrder tooLate = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusMonths(3).minusDays(1));
 
         claim(notDelivered, body("RETURN", true, item(notDelivered.getItems().get(0).getId(), 1), null))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("CLAIM_NOT_ALLOWED"));
         claim(tooLate, body("RETURN", true, item(tooLate.getItems().get(0).getId(), 1), null))
             .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("CLAIM_NOT_ALLOWED"));
+            .andExpect(jsonPath("$.code").value("CLAIM_NOT_ALLOWED"))
+            .andExpect(jsonPath("$.message").value("지금은 반품·교환을 신청할 수 없습니다. 상품에 문제가 있으면 고객센터로 연락해 주세요."));
     }
 
     @Test
-    @DisplayName("주문제작품은 409 CLAIM_NOT_ALLOWED 이고 errors 에 그 품목을 담는다")
+    @DisplayName("배송 완료 7일이 지나면 단순 변심은 409 이고 그 품목에 문구를 담는다. 불량·파손은 3개월까지 받는다")
+    void changeOfMindWindow() throws Exception {
+        SalesOrder lastDay = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusDays(7));
+        SalesOrder late = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusDays(8));
+        SalesOrder threeMonths = deliveredOrder(PaymentMethod.CARD, LocalDateTime.now().minusMonths(3));
+
+        claim(lastDay, changeOfMind(lastDay)).andExpect(status().isCreated());
+        claim(late, changeOfMind(late))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("CLAIM_NOT_ALLOWED"))
+            .andExpect(jsonPath("$.errors[0].field").value("items[0].quantity"))
+            .andExpect(jsonPath("$.errors[0].message").value("단순 변심은 배송 완료일로부터 7일 이내에만 신청할 수 있습니다"));
+        claim(threeMonths, body("RETURN", true, item(threeMonths.getItems().get(0).getId(), 1), null))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.data.items[0].changeOfMindAllowed").value(false))
+            .andExpect(jsonPath("$.data.items[0].claimableQty").value(1));
+    }
+
+    @Test
+    @DisplayName("주문제작품은 단순 변심이면 409 이고 그 품목에 문구를 담는다. 불량·파손이면 받는다")
     void customItem() throws Exception {
         Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
         EstimateRequest request = estimateRequestRepository.save(EstimateRequest.create(kim, sheet()));
@@ -236,11 +256,12 @@ class OrderClaimControllerTest {
         itemRepository.save(SalesOrderItem.fromEstimate(order, custom));
         deliver(order, LocalDateTime.now().minusDays(1));
 
-        claim(order, body("RETURN", true, item(order.getItems().get(0).getId(), 1), null))
+        claim(order, changeOfMind(order))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("CLAIM_NOT_ALLOWED"))
             .andExpect(jsonPath("$.errors[0].field").value("items[0].quantity"))
-            .andExpect(jsonPath("$.errors[0].message").value("주문제작품은 반품·교환할 수 없습니다"));
+            .andExpect(jsonPath("$.errors[0].message").value("주문제작품은 단순 변심으로 반품·교환할 수 없습니다"));
+        claim(order, body("RETURN", true, item(order.getItems().get(0).getId(), 1), null)).andExpect(status().isCreated());
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -354,6 +375,10 @@ class OrderClaimControllerTest {
         return """
             { "claimType": "%s", "reasonType": "DEFECT", "reasonDetail": "문이 찌그러져 왔습니다.", "noticeAgreed": %s,
               "items": [ %s ]%s }""".formatted(claimType, noticeAgreed, items, account);
+    }
+
+    private static String changeOfMind(SalesOrder order) {
+        return body("RETURN", true, item(order.getItems().get(0).getId(), 1), null).replace("DEFECT", "CHANGE_OF_MIND");
     }
 
     private static String item(Long orderItemId, int quantity) {

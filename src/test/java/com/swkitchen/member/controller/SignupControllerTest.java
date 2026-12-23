@@ -27,6 +27,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -45,8 +46,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 class SignupControllerTest {
 
-    static final String AGREE_ALL = "{\"terms\":true,\"privacy\":true,\"marketing\":true}";
-    static final String AGREE_REQUIRED = "{\"terms\":true,\"privacy\":true,\"marketing\":false}";
+    static final String AGREE_ALL = "{\"terms\":true,\"privacy\":true,\"marketing\":true,\"termsVersion\":\"2027-01-01\",\"privacyVersion\":\"2027-01-01\",\"marketingVersion\":\"2027-01-01\"}";
+    static final String AGREE_REQUIRED = "{\"terms\":true,\"privacy\":true,\"marketing\":false,\"termsVersion\":\"2027-01-01\",\"privacyVersion\":\"2027-01-01\",\"marketingVersion\":\"2027-01-01\"}";
 
     @Autowired
     MockMvc mvc;
@@ -80,6 +81,9 @@ class SignupControllerTest {
         assertThat(identity.getPhone()).isEqualTo("01012345678");
         assertThat(identity.isMarketingAgreed()).isFalse();
         assertThat(identity.getTermsAgreedAt()).isNotNull();
+        assertThat(identity.getTermsVersion()).isEqualTo("2027-01-01");
+        assertThat(identity.getPrivacyVersion()).isEqualTo("2027-01-01");
+        assertThat(identity.getMarketingVersion()).isEqualTo("2027-01-01");
         assertThat(identity.getMarketingChangedAt()).isNotNull();
     }
 
@@ -116,7 +120,7 @@ class SignupControllerTest {
         signup(verified, "Kitchen1", "abcd123!", AGREE_ALL).andExpect(jsonPath("$.errors[0].field").value("userId"));
         signup(verified, "abc", "abcd123!", AGREE_ALL).andExpect(jsonPath("$.errors[0].field").value("userId"));
         signup(verified, "kitchen01", "abcd1234", AGREE_ALL).andExpect(jsonPath("$.errors[0].field").value("password"));
-        signup(verified, "kitchen01", "abcd123!", "{\"terms\":false,\"privacy\":true,\"marketing\":true}")
+        signup(verified, "kitchen01", "abcd123!", "{\"terms\":false,\"privacy\":true,\"marketing\":true,\"termsVersion\":\"2027-01-01\",\"privacyVersion\":\"2027-01-01\",\"marketingVersion\":\"2027-01-01\"}")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].field").value("agreements.terms"));
     }
@@ -182,6 +186,22 @@ class SignupControllerTest {
             Arguments.of("password", "\"\"", "비밀번호를 입력해 주세요."),
             Arguments.of("password", "\"abcd1234\"", CustomerPassword.MESSAGE),
             Arguments.of("agreements", "null", "동의 항목을 확인해 주세요."));
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(quoteCharacter = '`', value = {
+        "termsVersion, null",
+        "privacyVersion, \"1판\"",
+        "marketingVersion, \"2027.01.01\""
+    })
+    @DisplayName("동의한 약관 버전이 없거나 시행일이 아니면 400 이고 그 문구를 알린다")
+    void policyVersionValidation(String field, String json) throws Exception {
+        Cookie verified = IdentityCookies.verify(mvc, identityVerifier, "ci-kim", "SIGNUP");
+
+        expectFieldError(
+            signup(verified, "kitchen01", "abcd123!", withField(AGREE_ALL, field, json)),
+            "agreements." + field,
+            SignupDto.POLICY_VERSION_MESSAGE);
     }
 
     @Test

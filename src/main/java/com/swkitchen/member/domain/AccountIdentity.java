@@ -50,14 +50,25 @@ public class AccountIdentity {
     @Column(nullable = false)
     private LocalDateTime termsAgreedAt;
 
+    // 동의한 본문의 버전(시행일, 2027-01-01). 버전을 남기기 전에 가입했으면 비어 있다
+    @Column(columnDefinition = "char(10)")
+    private String termsVersion;
+
     @Column(nullable = false)
     private LocalDateTime privacyAgreedAt;
+
+    @Column(columnDefinition = "char(10)")
+    private String privacyVersion;
 
     @Column(nullable = false)
     private boolean marketingAgreed;
 
     @Column(nullable = false)
     private LocalDateTime marketingChangedAt;
+
+    // 동의하거나 끌 때 화면에 있던 본문의 버전
+    @Column(columnDefinition = "char(10)")
+    private String marketingVersion;
 
     public static AccountIdentity create(
             Account account,
@@ -80,8 +91,16 @@ public class AccountIdentity {
         return identity;
     }
 
-    public void changeMarketing(boolean agreed, LocalDateTime now) {
+    /** 가입할 때 동의한 본문의 버전 */
+    public void recordPolicyVersions(String terms, String privacy, String marketing) {
+        this.termsVersion = terms;
+        this.privacyVersion = privacy;
+        this.marketingVersion = marketing;
+    }
+
+    public void changeMarketing(boolean agreed, String version, LocalDateTime now) {
         this.marketingAgreed = agreed;
+        this.marketingVersion = version;
         this.marketingChangedAt = now;
     }
 

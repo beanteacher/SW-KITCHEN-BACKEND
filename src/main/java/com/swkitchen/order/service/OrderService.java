@@ -23,6 +23,7 @@ import com.swkitchen.member.domain.DeliveryAddress;
 import com.swkitchen.member.repository.AccountIdentityRepository;
 import com.swkitchen.member.repository.AccountRepository;
 import com.swkitchen.member.repository.DeliveryAddressRepository;
+import com.swkitchen.order.domain.ClaimReason;
 import com.swkitchen.order.domain.ClaimType;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.PaymentMethod;
@@ -107,12 +108,17 @@ public class OrderService {
     }
 
     /**
-     * 고객 [주문 취소]. 주문을 잠그고 전액을 돌려준 뒤 주문 취소로 바꾼다.
+     * 고객 [주문 취소]. 주문을 잠그고 전액을 돌려준 뒤 주문 취소로 바꾼다. 결제한 견적 주문이면 그 견적도 취소하고,
+     * 입금 전이면 견적은 견적 완료로 남아 다시 결제할 수 있다. 다른 처리와 같은 순서로 견적 행을 먼저 잠근다.
      * 입금 대기: 돈이 없어 가상계좌만 닫고 잡아 둔 수량을 되돌린다.
      * 결제 완료: 판매로 넘긴 수량을 재고로 되돌리고, 카드는 포트원 결제 취소로 바로 환불 완료, 계좌 입금은 직원이 이체할 환불 대기.
      * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
      */
     public OrderDto.DetailResponse cancelMine(Long customerId, Long orderId, OrderDto.CancelRequest request) {
+        SalesOrder found = findMine(customerId, orderId);
+        EstimateRequest estimateRequest = found.isEstimateOrder()
+            ? estimateRequestRepository.findWithLockById(found.getEstimateRequest().getId()).orElseThrow()
+            : null;
         SalesOrder order = findMineForUpdate(customerId, orderId);
         if (!order.isCancelableByCustomer()) {
             throw new AppException(ErrorCode.ORDER_NOT_CANCELABLE);
@@ -120,8 +126,12 @@ public class OrderService {
         if (order.getVersion() != request.version()) {
             throw new AppException(ErrorCode.ORDER_MODIFIED);
         }
-        if (order.refundsByTransfer() && request.refundAccount() == null) {
+        if (order.needsRefundAccount() && request.refundAccount() == null) {
             throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
+        }
+        if (estimateRequest != null && order.getStatus() == OrderStatus.PAID) {
+            // 견적이 잡아 둔 수량은 결제 때 이미 판매로 넘겼다. 재고는 아래 주문 취소가 되돌린다
+            estimateRequest.cancel(LocalDateTime.now());
         }
         RefundAccount refundAccount = request.refundAccount() == null ? null : request.refundAccount().toRefundAccount();
         cancelAndRefund(order, null, null, refundAccount);
@@ -132,7 +142,7 @@ public class OrderService {
     /**
      * 주문 전체를 취소하고 낸 돈을 모두 돌려준다. 고객 취소(staff 없음)와 직원 취소가 함께 쓴다.
      * 입금 대기: 돈이 없어 가상계좌만 닫고 잡아 둔 수량을 되돌린다.
-     * 결제 뒤: 판매로 넘긴 수량을 재고로 되돌리고, 카드는 포트원 결제 취소, 계좌 입금은 직원이 이체할 환불 대기(refundAccount 로).
+     * 결제 뒤: 판매로 넘긴 수량을 재고로 되돌리고 돈을 돌려준다 (refund).
      * 포트원 호출은 DB 를 다 바꾼 뒤 마지막에 한다. 실패하면 트랜잭션이 되돌아가 주문은 그대로다
      */
     public void cancelAndRefund(SalesOrder order, Account staff, String reason, RefundAccount refundAccount) {
@@ -144,7 +154,6 @@ public class OrderService {
             orderStock.restock(order);
             order.increaseRefundedAmount(order.getTotalAmount());
         }
-        boolean transferRefund = order.refundsByTransfer();
         order.cancel(staff, reason, now);
         historyRepository.save(SalesOrderStatusHistory.of(order, staff, now));
         // DB 오류를 포트원을 부르기 전에 드러내고, 응답에 올라간 version 을 담는다
@@ -152,13 +161,27 @@ public class OrderService {
 
         if (awaitingDeposit) {
             paymentGateway.closeVirtualAccount(order.getPortonePaymentId());
-        } else if (transferRefund) {
-            refundRepository.save(SalesOrderRefund.transfer(order, null, order.getTotalAmount(), refundAccount));
         } else {
-            String gatewayReason = staff == null ? CUSTOMER_CANCEL_REASON : reason;
-            PaymentGateway.Cancellation cancellation = paymentGateway.cancel(order.getPortonePaymentId(), order.getTotalAmount(), gatewayReason);
-            refundRepository.save(cardRefund(order, null, order.getTotalAmount(), cancellation, now));
+            refund(order, null, order.getTotalAmount(), refundAccount, staff == null ? CUSTOMER_CANCEL_REASON : reason);
         }
+    }
+
+    /**
+     * 낸 돈을 돌려준다. 주문 취소와 반품 승인(claim)이 함께 쓴다. 카드는 포트원 결제 취소, 구매안전서비스는 포트원이 refundAccount 로,
+     * 그 밖의 계좌 입금은 직원이 refundAccount 로 이체할 환불 대기. 포트원을 부르므로 DB 를 다 바꾼 뒤 마지막에 부른다
+     */
+    void refund(SalesOrder order, SalesOrderClaim claim, long amount, RefundAccount refundAccount, String reason) {
+        if (order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT && !order.isEscrow()) {
+            refundRepository.save(SalesOrderRefund.transfer(order, claim, amount, refundAccount));
+            return;
+        }
+        PaymentGateway.Cancellation cancellation = order.isEscrow()
+            ? paymentGateway.cancelToAccount(order.getPortonePaymentId(), amount, reason, refundAccount)
+            : paymentGateway.cancel(order.getPortonePaymentId(), amount, reason);
+        // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
+        refundRepository.save(cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED
+            ? SalesOrderRefund.portOne(order, claim, amount, cancellation.id(), LocalDateTime.now())
+            : SalesOrderRefund.portOnePending(order, claim, amount, cancellation.id()));
     }
 
     /**
@@ -196,14 +219,6 @@ public class OrderService {
         }
     }
 
-    // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
-    static SalesOrderRefund cardRefund(SalesOrder order, SalesOrderClaim claim, long amount, PaymentGateway.Cancellation cancellation, LocalDateTime now) {
-        if (cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED) {
-            return SalesOrderRefund.card(order, claim, amount, cancellation.id(), now);
-        }
-        return SalesOrderRefund.cardPending(order, claim, amount, cancellation.id());
-    }
-
     /**
      * 고객 [반품·교환 신청]. 돈과 재고는 움직이지 않고 신청만 남긴다. 환불·재고는 직원이 승인할 때 한다.
      * 주문을 잠가서 두 창에서 함께 신청해도 신청할 수 있는 수량을 넘지 않게 한다
@@ -215,13 +230,13 @@ public class OrderService {
             throw new AppException(ErrorCode.CLAIM_NOT_ALLOWED);
         }
         List<SalesOrderItem> claimItems = findClaimItems(order, request.items());
-        checkClaimableQty(order, claimItems, request.items(), today);
-        boolean transferRefund = request.claimType() == ClaimType.RETURN && order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT;
-        if (transferRefund && request.refundAccount() == null) {
+        checkClaimable(order, claimItems, request, today);
+        boolean accountRefund = request.claimType() == ClaimType.RETURN && order.getPaymentMethod() == PaymentMethod.VIRTUAL_ACCOUNT;
+        if (accountRefund && request.refundAccount() == null) {
             throw new AppException(ErrorCode.REFUND_ACCOUNT_REQUIRED);
         }
 
-        RefundAccount refundAccount = transferRefund ? request.refundAccount().toRefundAccount() : null;
+        RefundAccount refundAccount = accountRefund ? request.refundAccount().toRefundAccount() : null;
         SalesOrderClaim claim = claimRepository.save(SalesOrderClaim.create(
             order,
             request.claimType(),
@@ -256,13 +271,21 @@ public class OrderService {
         return found;
     }
 
-    private static void checkClaimableQty(SalesOrder order, List<SalesOrderItem> items, List<OrderDto.ClaimItemRequest> requested, LocalDate today) {
+    private static void checkClaimable(SalesOrder order, List<SalesOrderItem> items, OrderDto.ClaimRequest request, LocalDate today) {
+        boolean changeOfMind = request.reasonType() == ClaimReason.CHANGE_OF_MIND;
         List<ErrorResponse.FieldError> errors = new ArrayList<>();
         for (int i = 0; i < items.size(); i++) {
             SalesOrderItem item = items.get(i);
             int claimableQty = order.claimableQty(item, today);
-            if (requested.get(i).quantity() > claimableQty) {
-                String message = item.getItemType() == ItemType.CUSTOM ? "주문제작품은 반품·교환할 수 없습니다" : "남은 수량 " + claimableQty + "개 - 수량을 줄여 주세요";
+            String message = null;
+            if (changeOfMind && !order.allowsChangeOfMind(item, today)) {
+                message = item.getItemType() == ItemType.CUSTOM
+                    ? "주문제작품은 단순 변심으로 반품·교환할 수 없습니다"
+                    : "단순 변심은 배송 완료일로부터 7일 이내에만 신청할 수 있습니다";
+            } else if (request.items().get(i).quantity() > claimableQty) {
+                message = "남은 수량 " + claimableQty + "개 - 수량을 줄여 주세요";
+            }
+            if (message != null) {
                 errors.add(new ErrorResponse.FieldError("items[%d].quantity".formatted(i), message));
             }
         }
@@ -356,6 +379,9 @@ public class OrderService {
             CartItem item = lines.get(i).item();
             orderItemRepository.save(SalesOrderItem.catalog(order, i + 1, item.getProductOption(), item.getQuantity()));
         }
+        if (request.usesEscrow()) {
+            order.useEscrow();
+        }
         changeReserved(order, locked, +1);
         return paymentWindow(order, customer, ordererPhone, now);
     }
@@ -381,6 +407,10 @@ public class OrderService {
         if (!estimate.lastCompletedAt().equals(request.basedOn())) {
             throw new AppException(ErrorCode.ESTIMATE_MODIFIED);
         }
+        boolean hasCustomItem = estimate.getItems().stream().anyMatch(line -> line.getItemType() == ItemType.CUSTOM);
+        if (hasCustomItem && !Boolean.TRUE.equals(request.customAgreed())) {
+            throw new AppException(ErrorCode.CUSTOM_AGREEMENT_REQUIRED);
+        }
         checkAddressLimit(accountId, request.saveAddress());
 
         LocalDateTime now = LocalDateTime.now();
@@ -396,6 +426,12 @@ public class OrderService {
             "ord" + CryptoUtil.randomHex(PAYMENT_ID_BYTES),
             properties.cardDueAt(now)));
         estimate.getItems().forEach(line -> orderItemRepository.save(SalesOrderItem.fromEstimate(order, line)));
+        if (hasCustomItem) {
+            order.agreeCustom(now);
+        }
+        if (request.usesEscrow()) {
+            order.useEscrow();
+        }
         return paymentWindow(order, customer, ordererPhone, now);
     }
 
@@ -497,7 +533,9 @@ public class OrderService {
             order.getPaymentMethod(),
             order.getPayDueAt(),
             depositDueAt,
-            new OrderDto.Customer(customer.getName(), phone));
+            new OrderDto.Customer(customer.getName(), phone),
+            order.isEscrow(),
+            items.stream().map(OrderDto.PaymentProduct::from).toList());
     }
 
     /** 장바구니에서 고른 한 줄과 요청 optionIds 안의 자리 (오류를 그 줄에 붙인다) */

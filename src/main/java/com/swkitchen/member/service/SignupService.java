@@ -94,6 +94,7 @@ public class SignupService {
             verified.phone(),
             agreements.marketing(),
             LocalDateTime.now());
+        identity.recordPolicyVersions(agreements.termsVersion(), agreements.privacyVersion(), agreements.marketingVersion());
         try {
             accountRepository.save(account);
             accountIdentityRepository.saveAndFlush(identity);

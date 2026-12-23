@@ -41,8 +41,10 @@ import org.hibernate.annotations.UpdateTimestamp;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class SalesOrder {
 
-    /** 배송 완료일로부터 이 날까지 반품·교환을 신청할 수 있다 */
-    public static final int CLAIM_DAYS = 7;
+    /** 단순 변심은 배송 완료일로부터 이 날까지 반품·교환을 신청할 수 있다 */
+    public static final int CHANGE_OF_MIND_DAYS = 7;
+    /** 불량·파손·오배송은 배송 완료일로부터 이 달까지 신청할 수 있다 */
+    public static final int CLAIM_MONTHS = 3;
     private static final Set<OrderStatus> CUSTOMER_CANCELABLE = EnumSet.of(OrderStatus.AWAITING_DEPOSIT, OrderStatus.PAID);
 
     @Id
@@ -62,6 +64,9 @@ public class SalesOrder {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "estimate_request_id", updatable = false)
     private EstimateRequest estimateRequest;
+
+    // 주문제작품이 든 견적 주문만
+    private LocalDateTime customAgreedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -94,6 +99,10 @@ public class SalesOrder {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20, updatable = false)
     private PaymentMethod paymentMethod;
+
+    // 계좌 입금에서 고객이 구매안전서비스(에스크로)를 골랐는지. 돈은 결제사가 맡고 있다
+    @Column(nullable = false)
+    private boolean escrow;
 
     @Column(nullable = false, length = 64, updatable = false)
     private String portonePaymentId;
@@ -195,18 +204,46 @@ public class SalesOrder {
         return order;
     }
 
+    /** 구매안전서비스로 결제한다. 계좌 입금만 고를 수 있다 */
+    public void useEscrow() {
+        if (paymentMethod != PaymentMethod.VIRTUAL_ACCOUNT) {
+            throw new IllegalStateException("구매안전서비스는 계좌 입금만 쓴다");
+        }
+        this.escrow = true;
+    }
+
+    public void agreeCustom(LocalDateTime at) {
+        this.customAgreedAt = at;
+    }
+
     public boolean isEstimateOrder() {
         return estimateRequest != null;
     }
 
-    /** 고객은 장바구니 주문을 배송 준비 전(입금 대기·결제 완료)까지만 취소한다. 견적 주문은 직원과 상의해 직원이 취소한다 */
-    public boolean isCancelableByCustomer() {
-        return !isEstimateOrder() && CUSTOMER_CANCELABLE.contains(status);
+    private boolean hasCustomItem() {
+        return items.stream().anyMatch(item -> item.getItemType() == ItemType.CUSTOM);
     }
 
-    /** 반품·교환은 배송 완료일로부터 CLAIM_DAYS 일까지 신청한다 */
+    /**
+     * 고객은 배송 준비 전(입금 대기·결제 완료)까지 취소한다.
+     * 주문제작품이 있으면 결제한 뒤 제작을 시작할 수 있어 고객센터에서 확인하고 직원이 취소한다
+     */
+    public boolean isCancelableByCustomer() {
+        return CUSTOMER_CANCELABLE.contains(status) && (status == OrderStatus.AWAITING_DEPOSIT || !hasCustomItem());
+    }
+
+    /** 반품·교환은 배송 완료일로부터 CLAIM_MONTHS 달까지 신청한다. 단순 변심은 더 짧다 (allowsChangeOfMind) */
     public boolean isClaimWindowOpen(LocalDate today) {
-        return status == OrderStatus.DELIVERED && !today.isAfter(deliveredAt.toLocalDate().plusDays(CLAIM_DAYS));
+        return status == OrderStatus.DELIVERED && !today.isAfter(deliveredAt.toLocalDate().plusMonths(CLAIM_MONTHS));
+    }
+
+    public boolean isChangeOfMindOpen(LocalDate today) {
+        return status == OrderStatus.DELIVERED && !today.isAfter(deliveredAt.toLocalDate().plusDays(CHANGE_OF_MIND_DAYS));
+    }
+
+    /** 단순 변심으로 신청할 수 있는 품목. 주문제작품은 불량·파손·오배송일 때만 신청한다 */
+    public boolean allowsChangeOfMind(SalesOrderItem item, LocalDate today) {
+        return isChangeOfMindOpen(today) && item.getItemType() != ItemType.CUSTOM;
     }
 
     /** 한 품목이라도 더 신청할 수 있으면 [반품·교환 신청]을 보인다 */
@@ -214,9 +251,9 @@ public class SalesOrder {
         return items.stream().anyMatch(item -> claimableQty(item, today) > 0);
     }
 
-    /** 신청할 수 있는 수량 = 수량 − 반품된 수량 − 처리 중인 신청 수량. 주문제작품은 반품·교환하지 않는다 */
+    /** 신청할 수 있는 수량 = 수량 − 반품된 수량 − 처리 중인 신청 수량. 단순 변심은 allowsChangeOfMind 도 맞아야 한다 */
     public int claimableQty(SalesOrderItem item, LocalDate today) {
-        if (!isClaimWindowOpen(today) || item.getItemType() == ItemType.CUSTOM) {
+        if (!isClaimWindowOpen(today)) {
             return 0;
         }
         int requested = claims.stream()
@@ -295,8 +332,8 @@ public class SalesOrder {
         return deliveryMethod == DeliveryMethod.DIRECT ? status == OrderStatus.READY : status == OrderStatus.SHIPPING;
     }
 
-    /** 결제가 끝난 뒤 계좌 입금으로 낸 돈은 직원이 고객 계좌로 이체해 돌려준다 (취소 때 환불 계좌가 필요하다) */
-    public boolean refundsByTransfer() {
+    /** 계좌 입금으로 낸 돈은 고객 계좌로 돌려주므로 취소 때 환불 계좌가 필요하다 */
+    public boolean needsRefundAccount() {
         return paymentMethod == PaymentMethod.VIRTUAL_ACCOUNT && paidAt != null && status != OrderStatus.CANCELED;
     }
 
