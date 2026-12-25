@@ -387,10 +387,10 @@ public class OrderDto {
     public record RecartResponse(List<RecartAdded> added, List<RecartSkipped> skipped) {
     }
 
-    public record RecartAdded(String itemName, int quantity) {
+    public record RecartAdded(Long orderItemId, String itemName, String spec, int quantity) {
     }
 
-    public record RecartSkipped(String itemName, RecartSkipReason reason) {
+    public record RecartSkipped(Long orderItemId, String itemName, String spec, RecartSkipReason reason) {
     }
 
     /** UNAVAILABLE: 판매가 끝남(보이는 수량 0). QTY_REDUCED: 장바구니에 담긴 수량까지 더해 살 수 있는 수량을 넘어 줄이거나 담지 않음 */

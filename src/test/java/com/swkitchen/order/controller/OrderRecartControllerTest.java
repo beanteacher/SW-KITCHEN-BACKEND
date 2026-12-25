@@ -115,6 +115,26 @@ class OrderRecartControllerTest {
     }
 
     @Test
+    @DisplayName("같은 품명 중 한 규격만 담기면 주문 품목 번호와 주문 당시 규격으로 구분한다")
+    void recartDifferentSpecs() throws Exception {
+        ProductOption other = option("중고 가스레인지 4구", SalesType.USED, "RFUR-00003", 1);
+        Dimensions large = new Dimensions(900, 700, 1000);
+        other.change(null, large, Price.of(500_000, DiscountType.NONE, null), 1, "products/x.jpg");
+        SalesOrder order = paidOrder(kim, usedRange, 1, other, 1);
+        other.change(null, usedRange.getDimensions(), Price.of(500_000, DiscountType.NONE, null), 0, "products/x.jpg");
+        em.flush();
+
+        recart(kim, order)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.added.length()").value(1))
+            .andExpect(jsonPath("$.data.added[0].orderItemId").value(order.getItems().get(0).getId()))
+            .andExpect(jsonPath("$.data.added[0].spec").value(usedRange.getDimensions().spec()))
+            .andExpect(jsonPath("$.data.skipped.length()").value(1))
+            .andExpect(jsonPath("$.data.skipped[0].orderItemId").value(order.getItems().get(1).getId()))
+            .andExpect(jsonPath("$.data.skipped[0].spec").value(large.spec()));
+    }
+
+    @Test
     @DisplayName("다 담기면 added 에 주문 때 수량으로 담고 skipped 는 비어 있다. 이미 담긴 옵션은 수량을 더한다")
     void recartAll() throws Exception {
         SalesOrder order = paidOrder(kim, fridge, 2, usedRange, 1);

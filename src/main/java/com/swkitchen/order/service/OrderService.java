@@ -309,15 +309,15 @@ public class OrderService {
         for (SalesOrderItem item : order.getItems()) {
             ProductOption option = item.getProductOption();
             if (option.purchasableQty() == 0) {
-                skipped.add(new OrderDto.RecartSkipped(item.getItemName(), OrderDto.RecartSkipReason.UNAVAILABLE));
+                skipped.add(new OrderDto.RecartSkipped(item.getId(), item.getItemName(), item.getSpec(), OrderDto.RecartSkipReason.UNAVAILABLE));
                 continue;
             }
             int quantity = cartService.addUpToPurchasable(customerId, option, item.getQuantity());
             if (quantity > 0) {
-                added.add(new OrderDto.RecartAdded(item.getItemName(), quantity));
+                added.add(new OrderDto.RecartAdded(item.getId(), item.getItemName(), item.getSpec(), quantity));
             }
             if (quantity < item.getQuantity()) {
-                skipped.add(new OrderDto.RecartSkipped(item.getItemName(), OrderDto.RecartSkipReason.QTY_REDUCED));
+                skipped.add(new OrderDto.RecartSkipped(item.getId(), item.getItemName(), item.getSpec(), OrderDto.RecartSkipReason.QTY_REDUCED));
             }
         }
         return new OrderDto.RecartResponse(added, skipped);
