@@ -7,6 +7,7 @@ import com.swkitchen.common.payment.PaymentCancelFailureLogger;
 import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.member.service.DeliveryAddressService;
 import com.swkitchen.order.domain.OrderStatus;
+import com.swkitchen.order.domain.PaymentMethod;
 import com.swkitchen.order.domain.RefundSource;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderRefund;
@@ -106,27 +107,53 @@ public class PaymentConfirmService {
         switch (order.getStatus()) {
             case PAYMENT_PENDING, AWAITING_DEPOSIT -> {
                 if (payment.amount() != order.getTotalAmount()) {
-                    paymentGateway.cancel(order.getPortonePaymentId(), payment.amount(), "결제 금액이 주문 금액과 다름");
+                    autoCancel(order, payment, "결제 금액이 주문 금액과 다름");
                     endUnpaid(order, now);
                     throw new AppException(ErrorCode.PAYMENT_AMOUNT_MISMATCH);
                 }
+                reflectPayment(order, payment);
                 completePaid(order, now);
             }
             case EXPIRED -> {
                 // 결제 창을 마감 뒤까지 열어 두었거나 정리 작업과 겹쳤다. 잡아 둔 수량은 이미 되돌렸으므로 결제를 취소한다
-                paymentGateway.cancel(order.getPortonePaymentId(), payment.amount(), "결제 시간이 지남");
+                autoCancel(order, payment, "결제 시간이 지남");
                 throw new AppException(ErrorCode.ORDER_PAYMENT_EXPIRED);
             }
             case CANCELED -> {
                 // 결제한 뒤 취소된 주문은 환불을 그때 했다. 입금 기한이 지나 취소된 주문에 입금이 들어왔으면 돌려준다
                 if (order.getPaidAt() == null) {
-                    paymentGateway.cancel(order.getPortonePaymentId(), payment.amount(), "입금 기한이 지남");
+                    autoCancel(order, payment, "입금 기한이 지남");
                     throw new AppException(ErrorCode.ORDER_PAYMENT_EXPIRED);
                 }
             }
             default -> {
                 // 이미 결제 완료로 처리했다 (두 번째로 온 확인·웹훅)
             }
+        }
+    }
+
+    private void autoCancel(SalesOrder order, PaymentGateway.Payment payment, String reason) {
+        String paymentId = order.getPortonePaymentId();
+        if (payment.cancellations().stream().anyMatch(c -> c.status() != PaymentGateway.CancelStatus.FAILED)) {
+            return;
+        }
+        PaymentGateway.Cancellation result = paymentGateway.cancel(paymentId, payment.amount(), reason);
+        if (result.status() == PaymentGateway.CancelStatus.REQUESTED) {
+            cancelFailureLogger.pending(paymentId, result.id());
+        }
+    }
+
+    private void reflectPayment(SalesOrder order, PaymentGateway.Payment payment) {
+        PaymentMethod method = switch (String.valueOf(payment.methodType())) {
+            case "PaymentMethodCard", "PaymentMethodEasyPay" -> PaymentMethod.CARD;
+            case "PaymentMethodVirtualAccount" -> PaymentMethod.VIRTUAL_ACCOUNT;
+            default -> order.getPaymentMethod();
+        };
+        boolean escrow = method == PaymentMethod.VIRTUAL_ACCOUNT && payment.escrow();
+        if (method != order.getPaymentMethod() || escrow != order.isEscrow()) {
+            log.warn("실제 결제 반영: order={} method={} -> {} escrow={} -> {}", order.getId(),
+                order.getPaymentMethod(), method, order.isEscrow(), escrow);
+            order.reflectPayment(method, escrow);
         }
     }
 
@@ -149,6 +176,9 @@ public class PaymentConfirmService {
         }
         PaymentGateway.VirtualAccount account = payment.virtualAccount();
         LocalDateTime depositDueAt = properties.depositDueAt(order.getCreatedAt().toLocalDate(), order.isEstimateOrder());
+        if (!depositDueAt.equals(account.dueAt())) {
+            log.warn("가상계좌 입금 기한 차이: order={} server={} portone={}", order.getId(), depositDueAt, account.dueAt());
+        }
         // KCP 는 예금주를 주지 않는다. 그때는 당사 이름으로 보인다
         String holder = account.holder() == null ? properties.virtualAccountHolder() : account.holder();
         order.awaitDeposit(orderNoIssuer.issue(now.toLocalDate()), account.bankName(), account.accountNo(), holder, depositDueAt);

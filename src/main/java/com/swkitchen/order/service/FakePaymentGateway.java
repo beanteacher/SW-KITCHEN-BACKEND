@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class FakePaymentGateway implements PaymentGateway {
 
     private final SalesOrderRepository orderRepository;
+    private final OrderProperties properties;
 
     // 입금한 것으로 표시한 계좌 입금 결제 번호. 서버를 다시 켜면 비지만, 그때는 이미 주문이 결제 완료로 바뀌어 있다
     private final Set<String> deposited = ConcurrentHashMap.newKeySet();
@@ -40,11 +41,13 @@ public class FakePaymentGateway implements PaymentGateway {
     public Payment fetch(String paymentId) {
         SalesOrder order = orderRepository.findByPortonePaymentId(paymentId)
             .orElseThrow(() -> new PaymentGatewayException("가짜 결제사가 모르는 결제 번호입니다: " + paymentId));
+        String method = order.getPaymentMethod() == PaymentMethod.CARD ? "PaymentMethodCard" : "PaymentMethodVirtualAccount";
         if (order.getPaymentMethod() == PaymentMethod.CARD || deposited.contains(paymentId)) {
-            return new Payment(Status.PAID, order.getTotalAmount(), null, List.of(), order.isEscrow());
+            return new Payment(Status.PAID, order.getTotalAmount(), null, List.of(), order.isEscrow(), method);
         }
-        VirtualAccount account = new VirtualAccount("국민은행", "99990000" + order.getId(), null, null);
-        return new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, order.getTotalAmount(), account, List.of(), order.isEscrow());
+        VirtualAccount account = new VirtualAccount("국민은행", "99990000" + order.getId(), null,
+            properties.depositDueAt(order.getCreatedAt().toLocalDate(), order.isEstimateOrder()));
+        return new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, order.getTotalAmount(), account, List.of(), order.isEscrow(), method);
     }
 
     /** 그 주문의 가상계좌에 고객이 입금한 것으로 표시하고 결제 번호를 돌려준다. 결제 확인은 부르는 쪽이 한다 */

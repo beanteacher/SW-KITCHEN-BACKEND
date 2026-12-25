@@ -9,6 +9,7 @@ import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.common.payment.PaymentCancelFailureLogger;
 import com.swkitchen.common.payment.PaymentGateway;
 import com.swkitchen.common.security.CryptoUtil;
 import com.swkitchen.estimate.domain.Estimate;
@@ -58,6 +59,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * 고객의 주문. 주문서의 [결제하기]는 주문을 결제 창이 열린 상태로 만들고, 재고품·중고품은 결제가 끝날 때까지 잡아 둔다.
@@ -89,6 +92,7 @@ public class OrderService {
     private final SalesOrderRefundRepository refundRepository;
     private final SalesOrderStatusHistoryRepository historyRepository;
     private final PaymentGateway paymentGateway;
+    private final PaymentCancelFailureLogger cancelFailureLogger;
     private final OrderStock orderStock;
     private final SalesOrderClaimRepository claimRepository;
     private final SalesOrderClaimItemRepository claimItemRepository;
@@ -178,6 +182,16 @@ public class OrderService {
         PaymentGateway.Cancellation cancellation = order.isEscrow()
             ? paymentGateway.cancelToAccount(order.getPortonePaymentId(), amount, reason, refundAccount)
             : paymentGateway.cancel(order.getPortonePaymentId(), amount, reason);
+        String orderNo = order.getOrderNo();
+        String paymentId = order.getPortonePaymentId();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != STATUS_COMMITTED) {
+                    cancelFailureLogger.refundNotCommitted(orderNo, paymentId, cancellation.id());
+                }
+            }
+        });
         // 포트원이 처리 중이라고 답하면 환불 대기로 두고, 끝났다는 웹훅이 오면 결제 확인이 완료한다
         refundRepository.save(cancellation.status() == PaymentGateway.CancelStatus.SUCCEEDED
             ? SalesOrderRefund.portOne(order, claim, amount, cancellation.id(), LocalDateTime.now())

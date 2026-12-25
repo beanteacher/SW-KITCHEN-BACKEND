@@ -48,6 +48,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -136,6 +138,49 @@ class PaymentConfirmControllerTest {
         em.flush();
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "VIRTUAL_ACCOUNT,PaymentMethodCard,CARD,false,false",
+        "VIRTUAL_ACCOUNT,PaymentMethodEasyPay,CARD,true,false",
+        "CARD,PaymentMethodVirtualAccount,VIRTUAL_ACCOUNT,false,true",
+        "VIRTUAL_ACCOUNT,PaymentMethodVirtualAccount,VIRTUAL_ACCOUNT,true,false",
+        "VIRTUAL_ACCOUNT,other,VIRTUAL_ACCOUNT,false,false",
+        "VIRTUAL_ACCOUNT,,VIRTUAL_ACCOUNT,false,false"
+    })
+    @DisplayName("결제 완료는 실제 결제 수단과 구매안전서비스를 반영한다")
+    void actualPayment(String requested, String type, String expected, boolean escrow, boolean actual) throws Exception {
+        Order order = createOrder(requested, null);
+        em.flush();
+        jdbc.update("UPDATE sales_order SET escrow = ?", escrow);
+        em.clear();
+        given(paymentGateway.fetch(order.paymentId())).willReturn(
+            new PaymentGateway.Payment(PaymentGateway.Status.PAID, 2_690_000, null, List.of(), actual, type));
+        confirm(order.id()).andExpect(status().isOk());
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT payment_method FROM sales_order", String.class)).isEqualTo(expected);
+        assertThat(jdbc.queryForObject("SELECT escrow FROM sales_order", Boolean.class)).isEqualTo(actual);
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("PAID");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CARD,false", "VIRTUAL_ACCOUNT,false", "VIRTUAL_ACCOUNT,true"})
+    @DisplayName("카드 주문이나 입금 기한 차이·누락에도 계좌를 닫지 않는다")
+    void accountTerms(String method, boolean missing) throws Exception {
+        Order order = createOrder(method, null);
+        LocalDateTime due = issued(false).virtualAccount().dueAt();
+        if (method.equals("VIRTUAL_ACCOUNT")) {
+            due = missing ? null : due.minusSeconds(1);
+        }
+        given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(
+            PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED, 2_690_000,
+            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", due), List.of()));
+        confirm(order.id()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("AWAITING_DEPOSIT"));
+        em.flush();
+        verify(paymentGateway, never()).closeVirtualAccount(order.paymentId());
+        assertThat(jdbc.queryForObject("SELECT status FROM sales_order", String.class)).isEqualTo("AWAITING_DEPOSIT");
+        assertThat(jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, usedIce.getId())).isEqualTo(1);
+    }
+
     @Test
     @DisplayName("결제 완료·금액 같음: 결제 완료가 되고 주문 번호를 매기고, 중고품은 판매로 넘기고, 장바구니에서 빼고, 배송지를 저장한다")
     void paid() throws Exception {
@@ -178,6 +223,8 @@ class PaymentConfirmControllerTest {
     @DisplayName("결제 금액이 다르면 결제를 취소하고 주문은 시간 지남, 잡아 둔 수량을 되돌린다. 409 PAYMENT_AMOUNT_MISMATCH")
     void amountMismatch() throws Exception {
         Order order = createOrder("CARD", null);
+        given(paymentGateway.cancel(eq(order.paymentId()), eq(100L), anyString()))
+            .willReturn(new PaymentGateway.Cancellation("cancel", PaymentGateway.CancelStatus.SUCCEEDED));
         given(paymentGateway.fetch(order.paymentId())).willReturn(paid(100));
 
         confirm(order.id())
@@ -196,6 +243,8 @@ class PaymentConfirmControllerTest {
         Order order = createOrder("CARD", null);
         jdbc.update("UPDATE sales_order SET status = 'EXPIRED'");
         em.clear();
+        given(paymentGateway.cancel(eq(order.paymentId()), eq(2_690_000L), anyString()))
+            .willReturn(new PaymentGateway.Cancellation("cancel", PaymentGateway.CancelStatus.SUCCEEDED));
         given(paymentGateway.fetch(order.paymentId())).willReturn(paid(2_690_000));
 
         confirm(order.id())
@@ -211,7 +260,7 @@ class PaymentConfirmControllerTest {
         given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(
             PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
             2_690_000,
-            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59)),
+            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59).withSecond(59).withNano(0)),
             List.of()));
 
         confirm(order.id())
@@ -274,7 +323,7 @@ class PaymentConfirmControllerTest {
         given(paymentGateway.fetch(order.paymentId())).willReturn(new PaymentGateway.Payment(
             PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
             2_690_000,
-            new PaymentGateway.VirtualAccount("기업은행", "12345678901234", null, LocalDateTime.now().withHour(23).withMinute(59)),
+            new PaymentGateway.VirtualAccount("기업은행", "12345678901234", null, LocalDateTime.now().withHour(23).withMinute(59).withSecond(59).withNano(0)),
             List.of()));
 
         confirm(order.id())
@@ -359,7 +408,7 @@ class PaymentConfirmControllerTest {
         return new PaymentGateway.Payment(
             PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED,
             2_690_000,
-            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59)),
+            new PaymentGateway.VirtualAccount("국민은행", "12345678901234", "성원종합주방", LocalDateTime.now().withHour(23).withMinute(59).withSecond(59).withNano(0)),
             List.of(),
             escrow);
     }

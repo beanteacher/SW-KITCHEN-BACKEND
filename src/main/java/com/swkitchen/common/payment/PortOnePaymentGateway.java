@@ -141,13 +141,14 @@ public class PortOnePaymentGateway implements PaymentGateway {
 
         Payment toPayment() {
             long total = amount == null ? 0 : amount.total();
+            String methodType = method == null ? null : method.type();
             List<Cancellation> cancellationList = cancellations == null
                 ? List.of()
                 : cancellations.stream().map(CancellationBody::toCancellation).toList();
             return switch (String.valueOf(status)) {
-                case "PAID" -> new Payment(Status.PAID, total, null, cancellationList, escrow != null);
-                case "VIRTUAL_ACCOUNT_ISSUED" -> new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, total, virtualAccount(), cancellationList, escrow != null);
-                default -> new Payment(Status.NOT_PAID, total, null, cancellationList, escrow != null);
+                case "PAID" -> new Payment(Status.PAID, total, null, cancellationList, escrow != null, methodType);
+                case "VIRTUAL_ACCOUNT_ISSUED" -> new Payment(Status.VIRTUAL_ACCOUNT_ISSUED, total, virtualAccount(), cancellationList, escrow != null, methodType);
+                default -> new Payment(Status.NOT_PAID, total, null, cancellationList, escrow != null, methodType);
             };
         }
 

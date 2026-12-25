@@ -30,7 +30,7 @@ class PortOnePaymentGatewayTest {
     void paid() throws Exception {
         PaymentGateway.Payment payment = read(PAID).toPayment();
 
-        assertThat(payment).isEqualTo(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 150000, null, List.of()));
+        assertThat(payment).isEqualTo(new PaymentGateway.Payment(PaymentGateway.Status.PAID, 150000, null, List.of(), false, "PaymentMethodCard"));
     }
 
     @Test
@@ -39,6 +39,7 @@ class PortOnePaymentGatewayTest {
         PaymentGateway.Payment payment = read(VIRTUAL_ACCOUNT_ISSUED).toPayment();
 
         assertThat(payment.status()).isEqualTo(PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED);
+        assertThat(payment.methodType()).isEqualTo("PaymentMethodVirtualAccount");
         assertThat(payment.virtualAccount()).isEqualTo(new PaymentGateway.VirtualAccount(
             "국민은행",
             "12345678901234",

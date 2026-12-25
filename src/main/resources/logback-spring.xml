@@ -23,7 +23,8 @@
     <appender-ref ref="FILE_DELETE_FAILURE"/>
   </logger>
 
-  <!-- 포트원이 처리 중이라고 받았다가 실패로 끝난 카드 결제 취소. 한 줄이 취소 하나이고, 이 결제 번호로 포트원 콘솔에서 다시 취소한다 -->
+  <!-- 처리 중인 자동 취소, 실패로 끝난 취소, 환불 뒤 저장되지 않은 주문을 한 줄에 한 건씩 남긴다.
+       직원은 결제 번호로 포트원 콘솔에서 결과를 확인하고 필요하면 다시 취소한다. -->
   <appender name="PAYMENT_CANCEL_FAILURE" class="ch.qos.logback.core.rolling.RollingFileAppender">
     <file>${LOG_DIR}/payment-cancel-failures.log</file>
     <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">

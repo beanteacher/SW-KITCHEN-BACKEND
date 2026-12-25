@@ -97,7 +97,7 @@ public class SalesOrder {
     private long refundedAmount;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20, updatable = false)
+    @Column(nullable = false, length = 20)
     private PaymentMethod paymentMethod;
 
     // 계좌 입금에서 고객이 구매안전서비스(에스크로)를 골랐는지. 돈은 결제사가 맡고 있다
@@ -273,6 +273,11 @@ public class SalesOrder {
         this.vbankAccountNo = vbankAccountNo;
         this.vbankHolder = vbankHolder;
         this.payDueAt = depositDueAt;
+    }
+
+    public void reflectPayment(PaymentMethod method, boolean escrow) {
+        this.paymentMethod = method;
+        this.escrow = escrow;
     }
 
     /** 결제가 끝났다. 가상계좌로 이미 번호가 있으면 그대로 두고 새 번호는 쓰지 않는다 */

@@ -2,6 +2,8 @@ package com.swkitchen.order.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,6 +49,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -144,6 +148,39 @@ class PaymentWebhookControllerTest {
             LocalDateTime.now().plusMinutes(10)));
         orderItemRepository.save(SalesOrderItem.catalog(order, 1, option, 1));
         em.flush();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentGateway.CancelStatus.class, names = {"SUCCEEDED", "REQUESTED"})
+    @DisplayName("이미 취소가 끝났거나 진행 중이면 자동 취소를 요청하지 않는다")
+    void alreadyCancelled(PaymentGateway.CancelStatus status) throws Exception {
+        order.expire();
+        em.flush();
+        given(paymentGateway.fetch("ord_webhook")).willReturn(new PaymentGateway.Payment(
+            PaymentGateway.Status.PAID, 1_800_000, null, cancelledPayment(status).cancellations()));
+        webhook(event("Transaction.Paid", "ord_webhook"), true).andExpect(status().isOk());
+        verify(paymentGateway, never()).cancel("ord_webhook", 1_800_000, "결제 시간이 지남");
+        assertThat(recorded.list).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentGateway.CancelStatus.class, names = {"SUCCEEDED", "REQUESTED"})
+    @DisplayName("자동 취소가 처리 중일 때만 즉시 확인 기록을 남긴다")
+    void automaticCancellationSucceeded(PaymentGateway.CancelStatus initial) throws Exception {
+        order.expire();
+        em.flush();
+        given(paymentGateway.cancel("ord_webhook", 1_800_000, "결제 시간이 지남"))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", initial));
+        PaymentGateway.Payment paid = new PaymentGateway.Payment(PaymentGateway.Status.PAID, 1_800_000, null, List.of());
+        given(paymentGateway.fetch("ord_webhook")).willReturn(paid);
+        webhook(event("Transaction.Paid", "ord_webhook"), true).andExpect(status().isOk());
+        verify(paymentGateway).cancel("ord_webhook", 1_800_000, "결제 시간이 지남");
+        if (initial == PaymentGateway.CancelStatus.REQUESTED) {
+            assertThat(recorded.list).extracting(ILoggingEvent::getFormattedMessage).singleElement()
+                .satisfies(message -> assertThat(message).contains("paymentId=ord_webhook", "cancellationId=cancel-1", "처리 중이라 포트원에서 결과 확인 필요"));
+        } else {
+            assertThat(recorded.list).isEmpty();
+        }
     }
 
     @Test

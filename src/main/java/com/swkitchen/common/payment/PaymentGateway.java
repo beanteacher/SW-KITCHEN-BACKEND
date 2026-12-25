@@ -26,7 +26,10 @@ public interface PaymentGateway {
     void closeVirtualAccount(String paymentId);
 
     /** 업체가 본 결제 한 건. cancellations 는 이 결제에 걸린 취소 내역, escrow 는 구매안전서비스로 결제했는지 */
-    record Payment(Status status, long amount, VirtualAccount virtualAccount, List<Cancellation> cancellations, boolean escrow) {
+    record Payment(Status status, long amount, VirtualAccount virtualAccount, List<Cancellation> cancellations, boolean escrow, String methodType) {
+        public Payment(Status status, long amount, VirtualAccount virtualAccount, List<Cancellation> cancellations, boolean escrow) {
+            this(status, amount, virtualAccount, cancellations, escrow, null);
+        }
 
         public Payment(Status status, long amount, VirtualAccount virtualAccount, List<Cancellation> cancellations) {
             this(status, amount, virtualAccount, cancellations, false);

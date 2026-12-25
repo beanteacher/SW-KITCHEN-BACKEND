@@ -44,9 +44,12 @@ class FakePaymentGatewayTest {
         assertThat(paymentGateway).isInstanceOf(FakePaymentGateway.class);
         PaymentGateway.Payment card = paymentGateway.fetch("pay-card");
         assertThat(card.status()).isEqualTo(PaymentGateway.Status.PAID);
+        assertThat(card.methodType()).isEqualTo("PaymentMethodCard");
         assertThat(card.amount()).isEqualTo(890_000);
         PaymentGateway.Payment va = paymentGateway.fetch("pay-va");
         assertThat(va.status()).isEqualTo(PaymentGateway.Status.VIRTUAL_ACCOUNT_ISSUED);
+        assertThat(va.methodType()).isEqualTo("PaymentMethodVirtualAccount");
+        assertThat(va.virtualAccount().dueAt()).isNotNull();
         assertThat(va.virtualAccount().bankName()).isEqualTo("국민은행");
         assertThat(paymentGateway.cancel("pay-card", 890_000, "테스트").status()).isEqualTo(PaymentGateway.CancelStatus.SUCCEEDED);
     }
