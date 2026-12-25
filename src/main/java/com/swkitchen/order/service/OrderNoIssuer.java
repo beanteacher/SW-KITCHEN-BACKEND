@@ -28,15 +28,17 @@ public class OrderNoIssuer {
     @Transactional(propagation = Propagation.MANDATORY)
     public String issue(LocalDate date) {
         if (!sequenceRepository.existsById(date)) {
-            dayRowCreator.create(date);
+            try {
+                dayRowCreator.create(date);
+            } catch (DataIntegrityViolationException conflict) {
+                // 다른 주문이 먼저 만든 경우에만 그 순번을 이어 쓴다
+                return sequenceRepository.findByOrderDate(date).orElseThrow(() -> conflict).issue();
+            }
         }
         return sequenceRepository.findByOrderDate(date).orElseThrow().issue();
     }
 
-    /**
-     * 그날 순번 행을 따로 된 트랜잭션으로 만든다. 같은 날 첫 주문 둘이 함께 만들면 하나는 키가 겹쳐 실패하는데,
-     * 그 실패가 결제 트랜잭션을 깨지 않게 여기서 받아 넘긴다 (이미 있으면 됐다)
-     */
+    // 중복 키로 실패하면 이 트랜잭션이 끝난 뒤 호출자가 처리한다
     @Component
     @RequiredArgsConstructor
     static class DayRowCreator {
@@ -45,11 +47,7 @@ public class OrderNoIssuer {
 
         @Transactional(propagation = Propagation.REQUIRES_NEW)
         public void create(LocalDate date) {
-            try {
-                sequenceRepository.saveAndFlush(SalesOrderNoSequence.create(date));
-            } catch (DataIntegrityViolationException alreadyCreated) {
-                // 다른 주문이 먼저 만들었다
-            }
+            sequenceRepository.saveAndFlush(SalesOrderNoSequence.create(date));
         }
     }
 }
