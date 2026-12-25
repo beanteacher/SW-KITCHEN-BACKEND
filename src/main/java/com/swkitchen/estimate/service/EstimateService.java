@@ -297,25 +297,43 @@ public class EstimateService {
         return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));
     }
 
-    // 회원 탈퇴 트랜잭션에서 계정을 지우기 전에 부른다. 주문 완료된 견적은 주문 기록과 함께 남긴다
-    // 잡아 둔 수량을 되돌리고 견적을 지운다. 첨부 파일은 탈퇴가 저장된 뒤 지운다
+    /**
+     * 회원 탈퇴 트랜잭션에서 계정을 지우기 전에 부른다.
+     * 잡아 둔 수량을 되돌리고, 삭제한 견적의 첨부 파일은 탈퇴가 저장된 뒤 지운다.
+     * 주문이 가리키는 견적은 취소로 바꾸고 고객 연결만 끊어 남긴다. 주문 완료 상태는 유지한다.
+     */
     public void deleteForWithdrawal(Long customerId) {
         List<EstimateRequest> requests = requestRepository.findWithLockByCustomerIdAndStatusNotOrderById(customerId, EstimateStatus.ORDERED);
-        List<Estimate> estimates = requests.stream()
-            .map(request -> estimateRepository.findByEstimateRequestId(request.getId()).orElse(null))
-            .filter(Objects::nonNull)
-            .toList();
+        List<EstimateRequest> removed = new ArrayList<>();
+        List<Estimate> estimates = new ArrayList<>();
         Map<Long, Integer> reserved = new HashMap<>();
-        estimates.forEach(estimate -> reservedByOption(estimate.getItems()).forEach((optionId, qty) -> reserved.merge(optionId, qty, Integer::sum)));
+        for (EstimateRequest request : requests) {
+            Estimate estimate = estimateRepository.findByEstimateRequestId(request.getId()).orElse(null);
+            // 주문하거나 취소하면 예약이 풀리므로 견적 완료 상태에만 잡아 둔 수량이 있다.
+            if (request.getStatus() == EstimateStatus.QUOTED && estimate != null) {
+                reservedByOption(estimate.getItems()).forEach((optionId, qty) -> reserved.merge(optionId, qty, Integer::sum));
+            }
+            if (orderRepository.existsByEstimateRequestId(request.getId())) {
+                if (request.getStatus() != EstimateStatus.CANCELED) {
+                    request.cancel(LocalDateTime.now());
+                }
+                request.detachCustomer();
+            } else {
+                removed.add(request);
+                if (estimate != null) {
+                    estimates.add(estimate);
+                }
+            }
+        }
         changeReserved(reserved, Map.of());
-        delete(requests, estimates);
+        delete(removed, estimates);
         requestRepository.findByCustomerIdAndStatus(customerId, EstimateStatus.ORDERED).forEach(EstimateRequest::detachCustomer);
     }
 
-    /** 보관 기간이 지나 지운 주문의 견적. 탈퇴한 고객의 주문 완료 견적이라 잡아 둔 수량은 이미 판매로 넘겼다 */
-    public void deleteDetachedOrdered(Collection<Long> requestIds) {
+    // 지운 주문의 견적 중 고객 연결이 끊기고 다른 주문도 가리키지 않는 견적만 지운다
+    public void deleteDetachedUnreferenced(Collection<Long> requestIds) {
         List<EstimateRequest> requests = requestRepository.findAllById(requestIds).stream()
-            .filter(request -> request.getCustomer() == null && request.getStatus() == EstimateStatus.ORDERED)
+            .filter(request -> request.getCustomer() == null && !orderRepository.existsByEstimateRequestId(request.getId()))
             .toList();
         List<Estimate> estimates = requests.stream()
             .map(request -> estimateRepository.findByEstimateRequestId(request.getId()).orElse(null))
@@ -383,12 +401,15 @@ public class EstimateService {
     }
 
     private EstimateDto.AdminResponse adminResponse(EstimateRequest request) {
-        String phone = request.getStatus() == EstimateStatus.REQUESTED ? null : identityRepository.findById(request.getCustomer().getId())
+        String name = request.getCustomer() == null
+            ? orderRepository.findFirstByEstimateRequestIdOrderByIdDesc(request.getId()).map(SalesOrder::getOrdererName).orElse(null)
+            : request.getCustomer().getName();
+        String phone = request.getCustomer() == null || request.getStatus() == EstimateStatus.REQUESTED ? null : identityRepository.findById(request.getCustomer().getId())
             .map(AccountIdentity::getPhone)
             .orElse(null);
         Estimate estimate = estimateRepository.findByEstimateRequestId(request.getId()).orElse(null);
 
-        return EstimateDto.AdminResponse.of(request, phone, estimate);
+        return EstimateDto.AdminResponse.of(request, name, phone, estimate);
     }
 
     // 주문 완료·이미 취소면 막는다. 견적서에 잡아 둔 재고품·중고품 수량을 되돌린다

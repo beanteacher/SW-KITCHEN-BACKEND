@@ -542,7 +542,7 @@ public class EstimateDto {
             SheetResponse request,
             AdminEstimateResponse estimate) {
 
-        public static AdminResponse of(EstimateRequest request, String customerPhone, Estimate estimate) {
+        public static AdminResponse of(EstimateRequest request, String customerName, String customerPhone, Estimate estimate) {
             Long staffId = request.getStaff() == null ? null : request.getStaff().getId();
             String staffName = request.getStaff() == null ? null : request.getStaff().getName();
             AdminEstimateResponse estimateResponse = estimate == null ? null : AdminEstimateResponse.from(estimate);
@@ -551,7 +551,7 @@ public class EstimateDto {
                 request.getStatus(),
                 request.getVersion(),
                 request.getCreatedAt(),
-                request.getCustomer().getName(),
+                customerName,
                 customerPhone,
                 staffId,
                 staffName,

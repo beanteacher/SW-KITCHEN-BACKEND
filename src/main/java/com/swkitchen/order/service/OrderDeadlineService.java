@@ -1,6 +1,7 @@
 package com.swkitchen.order.service;
 
 import com.swkitchen.common.payment.PaymentGateway;
+import com.swkitchen.estimate.service.EstimateService;
 import com.swkitchen.order.domain.OrderStatus;
 import com.swkitchen.order.domain.SalesOrder;
 import com.swkitchen.order.domain.SalesOrderStatusHistory;
@@ -26,6 +27,7 @@ public class OrderDeadlineService {
     // 입금 기한이 지나 저절로 취소한 주문의 사유. 취소한 사람은 비워 둔다 (고객·직원 취소와 나뉜다)
     static final String UNPAID_CANCEL_REASON = "미입금 자동 취소";
 
+    private final EstimateService estimateService;
     private final SalesOrderRepository orderRepository;
     private final SalesOrderItemRepository itemRepository;
     private final SalesOrderStatusHistoryRepository historyRepository;
@@ -67,6 +69,11 @@ public class OrderDeadlineService {
         List<SalesOrder> expired = orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.EXPIRED, before);
         expired.forEach(order -> itemRepository.deleteAll(order.getItems()));
         orderRepository.deleteAll(expired);
+        orderRepository.flush();
+        estimateService.deleteDetachedUnreferenced(expired.stream()
+            .filter(SalesOrder::isEstimateOrder)
+            .map(order -> order.getEstimateRequest().getId())
+            .toList());
         return expired.size();
     }
 }

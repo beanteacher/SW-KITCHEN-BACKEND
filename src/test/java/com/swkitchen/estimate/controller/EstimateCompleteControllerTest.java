@@ -320,6 +320,10 @@ class EstimateCompleteControllerTest {
         em.clear();
 
         assertThat(reservedQty(workTable)).isZero();
+
+        estimateService.deleteForWithdrawal(kim.getId());
+        em.flush();
+        assertThat(reservedQty(workTable)).isZero();
     }
 
     @Test

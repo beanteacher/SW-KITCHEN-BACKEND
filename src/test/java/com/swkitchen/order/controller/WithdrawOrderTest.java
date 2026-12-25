@@ -47,6 +47,9 @@ import com.swkitchen.order.repository.SalesOrderItemRepository;
 import com.swkitchen.order.repository.SalesOrderRefundRepository;
 import com.swkitchen.order.repository.SalesOrderRepository;
 import com.swkitchen.order.repository.SalesOrderStatusHistoryRepository;
+import com.swkitchen.estimate.dto.EstimateDto;
+import com.swkitchen.estimate.service.EstimateService;
+import com.swkitchen.order.service.OrderDeadlineService;
 import com.swkitchen.order.service.WithdrawnOrderCleaner;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.DiscountType;
@@ -61,6 +64,7 @@ import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,6 +136,12 @@ class WithdrawOrderTest {
 
     @Autowired
     WithdrawnOrderCleaner cleaner;
+
+    @Autowired
+    EstimateService estimates;
+
+    @Autowired
+    OrderDeadlineService deadlines;
 
     @Autowired
     PasswordEncoder passwordEncoder;
@@ -249,6 +259,69 @@ class WithdrawOrderTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM estimate_request", Integer.class)).isZero();
     }
 
+    @Test
+    @DisplayName("결제 뒤 취소와 입금 전 취소 모두 탈퇴 뒤 주문자 이름만 보인다")
+    void canceledEstimates() throws Exception {
+        EstimateRequest paid = orderedEstimate();
+        paidOrder(paid).cancel(staff, null, LocalDateTime.now());
+        paid.cancel(LocalDateTime.now());
+        EstimateRequest unpaid = quotedEstimate();
+        SalesOrder waiting = newOrder(unpaid, PaymentMethod.VIRTUAL_ACCOUNT);
+        waiting.awaitDeposit("20261214-0099", "국민은행", "123456789", "김주방", LocalDateTime.now().plusDays(1));
+        waiting.cancel(null, null, LocalDateTime.now());
+        em.flush();
+
+        withdraw().andExpect(status().isOk());
+        em.flush();
+        em.clear();
+        for (EstimateRequest request : List.of(paid, unpaid)) {
+            assertThat(jdbc.queryForObject("SELECT status FROM estimate_request WHERE id = ? AND customer_account_id IS NULL",
+                String.class, request.getId())).isEqualTo("CANCELED");
+            EstimateDto.AdminResponse detail = estimates.getAdmin(staff.getId(), request.getId());
+            assertThat(detail.customerName()).isEqualTo("김주방");
+            assertThat(detail.customerPhone()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("결제 창만 열고 탈퇴하면 견적을 취소하고 만료 주문 정리 때 함께 지운다")
+    void expiredEstimate() throws Exception {
+        EstimateRequest request = quotedEstimate();
+        SalesOrder order = newOrder(request);
+        em.flush();
+        withdraw().andExpect(status().isOk());
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT status FROM estimate_request WHERE customer_account_id IS NULL", String.class))
+            .isEqualTo("CANCELED");
+        jdbc.update("UPDATE sales_order SET created_at = ? WHERE id = ?", LocalDateTime.now().minusDays(8), order.getId());
+        em.clear();
+        assertThat(deadlines.deleteExpiredBefore(LocalDateTime.now().minusDays(7))).isEqualTo(1);
+        em.flush();
+        assertThat(estimateRequestRepository.existsById(request.getId())).isFalse();
+    }
+
+    @Test
+    @DisplayName("오래된 취소 주문을 지워도 배송 완료 주문이 남아 있으면 견적을 보관한다")
+    void sharedEstimate() {
+        EstimateRequest request = orderedEstimate();
+        SalesOrder old = paidOrder(request);
+        old.cancel(staff, null, LocalDateTime.now());
+        SalesOrder recent = paidOrder(request);
+        recent.ready(DeliveryMethod.DIRECT);
+        recent.deliver(LocalDateTime.now());
+        old.detachCustomer();
+        recent.detachCustomer();
+        request.detachCustomer();
+        em.flush();
+        jdbc.update("UPDATE sales_order SET created_at = ? WHERE id = ?", LocalDateTime.now().minusYears(6), old.getId());
+        em.clear();
+        cleaner.deleteExpired();
+        em.flush();
+        assertThat(orderRepository.existsById(old.getId())).isFalse();
+        assertThat(orderRepository.existsById(recent.getId())).isTrue();
+        assertThat(estimateRequestRepository.existsById(request.getId())).isTrue();
+    }
+
     private ResultActions withdraw() throws Exception {
         return mvc.perform(post("/api/v1/member/me/withdraw")
             .cookie(new Cookie("access_token", jwtProvider.createAccessToken(kim.getId(), kim.getRole())))
@@ -266,6 +339,10 @@ class WithdrawOrderTest {
     }
 
     private SalesOrder newOrder(EstimateRequest estimateRequest) {
+        return newOrder(estimateRequest, PaymentMethod.CARD);
+    }
+
+    private SalesOrder newOrder(EstimateRequest estimateRequest, PaymentMethod method) {
         return orderRepository.save(SalesOrder.create(
             kim,
             "01011112222",
@@ -273,16 +350,21 @@ class WithdrawOrderTest {
             Recipient.of("홍길동", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
             null,
             890_000,
-            PaymentMethod.CARD,
+            method,
             "pay-" + (++seq),
             LocalDateTime.now().plusMinutes(10)));
     }
 
     private EstimateRequest orderedEstimate() {
+        EstimateRequest request = quotedEstimate();
+        request.markOrdered();
+        return request;
+    }
+
+    private EstimateRequest quotedEstimate() {
         EstimateRequest request = estimateRequestRepository.save(EstimateRequest.create(kim, sheet()));
         request.changeStaff(staff);
         request.quote();
-        request.markOrdered();
         return request;
     }
 

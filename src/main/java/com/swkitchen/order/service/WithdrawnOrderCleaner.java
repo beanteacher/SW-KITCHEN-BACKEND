@@ -62,7 +62,7 @@ public class WithdrawnOrderCleaner {
         }
         orderRepository.deleteAll(orders);
         orderRepository.flush();
-        estimateService.deleteDetachedOrdered(estimateRequestIds);
+        estimateService.deleteDetachedUnreferenced(estimateRequestIds);
         return orders.size();
     }
 }

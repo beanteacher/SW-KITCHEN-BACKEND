@@ -22,6 +22,10 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long>, S
 
     Optional<SalesOrder> findByIdAndCustomerId(Long id, Long customerId);
 
+    boolean existsByEstimateRequestId(Long estimateRequestId);
+
+    Optional<SalesOrder> findFirstByEstimateRequestIdOrderByIdDesc(Long estimateRequestId);
+
     // 직원에게 보이는 주문(결제 창·시간이 지난 시도 빼고)이 된 견적인지
     boolean existsByEstimateRequestIdAndStatusNotIn(Long estimateRequestId, Collection<OrderStatus> hidden);
 
