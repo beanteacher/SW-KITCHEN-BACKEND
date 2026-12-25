@@ -56,6 +56,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -141,6 +143,24 @@ class AdminClaimControllerTest {
             Price.of(100_000, DiscountType.NONE, null),
             null,
             "products/s.jpg"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ClaimType.class, names = {"RETURN", "EXCHANGE"})
+    @DisplayName("재고 관리를 중단한 옵션은 반품과 교환 승인 뒤에도 수량이 비어 있다")
+    void approveWithoutStock(ClaimType type) throws Exception {
+        SalesOrder order = deliveredOrder(PaymentMethod.CARD);
+        SalesOrderClaim claim = claim(order, type, null, 2);
+        em.flush();
+        jdbc.update("UPDATE product_option SET stock_qty = NULL WHERE id = ?", usedIce.getId());
+        em.clear();
+        given(paymentGateway.cancel(order.getPortonePaymentId(), 600_000, "반품 승인"))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.SUCCEEDED));
+        approve(claim).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("APPROVED"));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT stock_qty FROM product_option WHERE id = ?", Integer.class, usedIce.getId())).isNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_refund", Integer.class))
+            .isEqualTo(type == ClaimType.RETURN ? 1 : 0);
     }
 
     @Test

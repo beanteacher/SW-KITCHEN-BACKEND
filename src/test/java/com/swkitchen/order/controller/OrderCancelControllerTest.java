@@ -142,6 +142,23 @@ class OrderCancelControllerTest {
     }
 
     @Test
+    @DisplayName("재고 관리를 중단한 옵션은 취소 후에도 수량이 비어 있다")
+    void cancelWithoutStock() throws Exception {
+        SalesOrder order = paidOrder(PaymentMethod.CARD);
+        em.flush();
+        jdbc.update("UPDATE product_option SET stock_qty = NULL WHERE id = ?", stockIce.getId());
+        em.clear();
+        given(paymentGateway.cancel("pay-1", 890_000, "고객 주문 취소"))
+            .willReturn(new PaymentGateway.Cancellation("cancel-1", PaymentGateway.CancelStatus.SUCCEEDED));
+        cancel(order, "{\"version\": %d}".formatted(order.getVersion()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.status").value("CANCELED"))
+            .andExpect(jsonPath("$.data.refunds[0].status").value("DONE"));
+        em.flush();
+        assertThat(stock().get("stock_qty")).isNull();
+    }
+
+    @Test
     @DisplayName("카드로 결제 완료한 주문: 포트원 결제 취소로 바로 환불 완료가 되고, 판매한 재고가 돌아오며 주문 취소가 된다")
     void cancelCard() throws Exception {
         SalesOrder order = paidOrder(PaymentMethod.CARD);

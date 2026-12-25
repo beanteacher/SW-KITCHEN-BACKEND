@@ -61,7 +61,10 @@ public class OrderStock {
      */
     public boolean canExchange(SalesOrderClaim claim) {
         Map<Long, ProductOption> options = lock(stocked(claim).map(SalesOrderClaimItem::getOrderItem));
-        return stocked(claim).allMatch(item -> options.get(item.getOrderItem().getProductOption().getId()).visibleQty() >= item.getQuantity());
+        return stocked(claim).allMatch(item -> {
+            Integer available = options.get(item.getOrderItem().getProductOption().getId()).visibleQty();
+            return available == null || available >= item.getQuantity();
+        });
     }
 
     private Map<Long, ProductOption> lock(SalesOrder order) {

@@ -115,7 +115,9 @@ public class ProductOption {
 
     /** 판매한 물건이 돌아왔다(결제 뒤 취소·반품). 재고만 는다 */
     public void restock(int quantity) {
-        this.stockQty += quantity;
+        if (stockQty != null) {
+            this.stockQty += quantity;
+        }
     }
 
     /** 결제가 끝나 잡아 둔 수량을 판매로 넘긴다. 재고와 잡아 둔 수량이 함께 줄어 보이는 수량은 그대로다 */
