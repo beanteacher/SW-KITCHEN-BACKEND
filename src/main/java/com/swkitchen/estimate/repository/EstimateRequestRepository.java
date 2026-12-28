@@ -18,6 +18,9 @@ public interface EstimateRequestRepository extends JpaRepository<EstimateRequest
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<EstimateRequest> findWithLockByCustomerIdAndStatusNotOrderById(Long customerId, EstimateStatus status);
 
+    // 탈퇴: 주문 완료된 견적은 고객 번호만 끊는다
+    List<EstimateRequest> findByCustomerIdAndStatus(Long customerId, EstimateStatus status);
+
     // 같은 견적서를 담당자와 관리자가 함께 완료해도 차례로 처리한다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<EstimateRequest> findWithLockById(Long id);

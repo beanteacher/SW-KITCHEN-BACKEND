@@ -10,12 +10,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.swkitchen.TestcontainersConfig;
-import com.swkitchen.member.domain.Role;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
 import com.swkitchen.common.security.JwtProvider;
+import com.swkitchen.estimate.domain.Address;
+import com.swkitchen.member.domain.Account;
+import com.swkitchen.member.domain.Role;
+import com.swkitchen.member.repository.AccountRepository;
+import com.swkitchen.order.domain.PaymentMethod;
+import com.swkitchen.order.domain.Recipient;
+import com.swkitchen.order.domain.SalesOrder;
+import com.swkitchen.order.domain.SalesOrderItem;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
+import com.swkitchen.order.repository.SalesOrderRepository;
+import com.swkitchen.product.domain.ProductOption;
+import com.swkitchen.product.repository.ProductOptionRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,6 +61,18 @@ class AdminProductControllerTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    AccountRepository accountRepository;
+
+    @Autowired
+    ProductOptionRepository optionRepository;
+
+    @Autowired
+    SalesOrderRepository orderRepository;
+
+    @Autowired
+    SalesOrderItemRepository orderItemRepository;
 
     @Autowired
     EntityManager em;
@@ -157,7 +181,8 @@ class AdminProductControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value("값이 올바르지 않습니다."));
         search("keyword=" + "가".repeat(51))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("keyword"));
+            .andExpect(jsonPath("$.errors[0].field").value("keyword"))
+            .andExpect(jsonPath("$.errors[0].message").value("검색어는 50자 이하입니다."));
         mvc.perform(get("/api/v1/admin/product").cookie(accessToken(Role.CUSTOMER)))
             .andExpect(status().isForbidden());
     }
@@ -326,9 +351,12 @@ class AdminProductControllerTest {
 
         mvc.perform(delete("/api/v1/admin/product").cookie(accessToken(Role.STAFF)))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("ids"));
+            .andExpect(jsonPath("$.errors[0].field").value("ids"))
+            .andExpect(jsonPath("$.errors[0].message").value("삭제할 제품을 골라 주세요."));
         mvc.perform(delete("/api/v1/admin/product").param("ids", tooMany).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isBadRequest());
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errors[0].field").value("ids"))
+            .andExpect(jsonPath("$.errors[0].message").value("한 번에 20개까지 삭제할 수 있습니다."));
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id))
             .andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id).cookie(accessToken(Role.CUSTOMER)))
@@ -338,6 +366,43 @@ class AdminProductControllerTest {
     }
 
     // 재고품 옵션 하나에 재질·사양·이미지·상세 이미지·옵션 이미지를 모두 단 제품
+    @Test
+    @DisplayName("주문에 쓰인 제품은 삭제하면 409 PRODUCT_IN_USE, 그 옵션을 빼고 저장하면 409 OPTION_IN_USE 이다 (주문 기록이 옵션을 가리킨다)")
+    void usedByOrder() throws Exception {
+        int free = createSimple("냉장고 A", 1200);
+        int ordered = createSimple("냉장고 B", 1500);
+        ProductOption option = optionRepository.findAll().stream()
+            .filter(o -> o.getProduct().getId() == ordered)
+            .findFirst()
+            .orElseThrow();
+        Account customer = accountRepository.save(Account.create("kitchen01", "hash", "김주방", Role.CUSTOMER));
+        SalesOrder order = orderRepository.save(SalesOrder.create(
+            customer,
+            "01099998888",
+            null,
+            Recipient.of("홍길동", "01012345678", Address.of("12773", "경기 광주시 오포로 00", "1층"), null),
+            null,
+            10_000,
+            PaymentMethod.CARD,
+            "pay-1",
+            LocalDateTime.now().plusMinutes(10)));
+        orderItemRepository.save(SalesOrderItem.catalog(order, 1, option, 1));
+        em.flush();
+
+        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + free, "" + ordered).cookie(accessToken(Role.STAFF)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PRODUCT_IN_USE"))
+            .andExpect(jsonPath("$.errors[0].message").value("냉장고 B"));
+        update(ordered, """
+            { "categoryId": %d, "name": "냉장고 B", "salesType": "STOCK", "manufacturer": "우성", "origin": "국산",
+              "options": [ { "widthMm": 1800, "depthMm": 600, "heightMm": 800, "listPrice": 10000,
+                             "discountType": "NONE", "stockQty": 1, "mainImageKey": "%s" } ] }
+            """.formatted(fridge.getId(), KEY1))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("OPTION_IN_USE"))
+            .andExpect(jsonPath("$.errors[0].message").value(option.getProductCode()));
+    }
+
     private int createSimple(String name, int widthMm) throws Exception {
         String response = create("""
             { "categoryId": %d, "name": "%s", "salesType": "STOCK", "manufacturer": "우성", "origin": "국산",

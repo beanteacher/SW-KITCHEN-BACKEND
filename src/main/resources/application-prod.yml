@@ -20,6 +20,7 @@ encryption:
   cookie-key: ${COOKIE_ENCRYPTION_KEY}
 portone:
   api-secret: ${PORTONE_API_SECRET}
+  webhook-secret: ${PORTONE_WEBHOOK_SECRET}
 oauth:
   redirect-base-url: ${SITE_URL}
   kakao:

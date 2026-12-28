@@ -109,7 +109,8 @@ class ProductControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value("이 화면에서 고를 수 없는 판매 구분입니다."));
         mvc.perform(get("/api/v1/product").param("keyword", "가".repeat(51)))
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.errors[0].field").value("keyword"));
+            .andExpect(jsonPath("$.errors[0].field").value("keyword"))
+            .andExpect(jsonPath("$.errors[0].message").value("검색어는 50자 이하입니다."));
     }
 
     @Test

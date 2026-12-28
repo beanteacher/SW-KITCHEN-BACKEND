@@ -1,5 +1,6 @@
 package com.swkitchen.category.controller;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -19,9 +20,13 @@ import com.swkitchen.product.domain.SalesType;
 import com.swkitchen.product.repository.ProductRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -244,6 +249,56 @@ class CategoryControllerTest {
             .andExpect(status().isForbidden());
 
         assertThat(categoryRepository.findById(kitchen.getId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("이름 20자·영문 대문자 약어 2자는 등록·수정된다")
+    void boundary() throws Exception {
+        create("{\"name\":\"%s\",\"abbr\":\"WS\"}".formatted("가".repeat(20))).andExpect(status().isCreated());
+        update(kitchen, "{\"name\":\"%s\"}".formatted("나".repeat(20))).andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("createCases")
+    @DisplayName("분류 등록: 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void createFieldValidation(String body, String field, String message) throws Exception {
+        expectFieldError(create(body), field, message);
+    }
+
+    static Stream<Arguments> createCases() {
+        return Stream.of(
+            Arguments.of("{\"name\":\" \",\"abbr\":\"WS\"}", "name", "분류 이름을 입력해 주세요."),
+            Arguments.of("{\"name\":\"%s\",\"abbr\":\"WS\"}".formatted("가".repeat(21)), "name", "분류 이름은 20자 이하입니다."),
+            Arguments.of("{\"name\":\"작업대\"}", "abbr", "약어를 입력해 주세요."),
+            Arguments.of("{\"name\":\"작업대\",\"abbr\":\"ws\"}", "abbr", "약어는 영문 대문자 2자입니다."),
+            Arguments.of("{\"name\":\"작업대\",\"abbr\":\"WSX\"}", "abbr", "약어는 영문 대문자 2자입니다."));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("updateCases")
+    @DisplayName("분류 수정: 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void updateFieldValidation(String body, String field, String message) throws Exception {
+        expectFieldError(update(kitchen, body), field, message);
+    }
+
+    static Stream<Arguments> updateCases() {
+        return Stream.of(
+            Arguments.of("{\"name\":\" \"}", "name", "분류 이름을 입력해 주세요."),
+            Arguments.of("{\"name\":\"%s\"}".formatted("가".repeat(21)), "name", "분류 이름은 20자 이하입니다."),
+            Arguments.of("{\"abbr\":\"c1\"}", "abbr", "약어는 영문 대문자 2자입니다."));
+    }
+
+    @Test
+    @DisplayName("순서 변경: 빈 목록이나 빈 id 는 400 이고 그 칸과 문구를 알린다")
+    void changeOrderFieldValidation() throws Exception {
+        expectFieldError(changeOrder("{\"categoryIds\":[]}"), "categoryIds", "분류 목록을 보내 주세요.");
+        expectFieldError(changeOrder("{\"categoryIds\":[null]}"), "categoryIds[0]", "분류 id 가 비었습니다.");
+    }
+
+    static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+        result.andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.errors[?(@.field == '%s')].message".formatted(field)).value(hasItem(message)));
     }
 
     private ResultActions changeOrder(String body) throws Exception {

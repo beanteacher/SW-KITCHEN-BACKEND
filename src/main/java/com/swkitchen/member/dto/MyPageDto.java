@@ -6,6 +6,7 @@ import com.swkitchen.member.domain.AccountIdentity;
 import com.swkitchen.member.domain.SocialAccount;
 import com.swkitchen.member.domain.SocialProvider;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,7 +39,9 @@ public class MyPageDto {
         }
     }
 
-    public record MarketingRequest(@NotNull(message = "동의 여부를 골라 주세요.") Boolean agreed) {
+    public record MarketingRequest(
+            @NotNull(message = "동의 여부를 골라 주세요.") Boolean agreed,
+            @NotNull(message = SignupDto.POLICY_VERSION_MESSAGE) @Pattern(regexp = SignupDto.POLICY_VERSION_PATTERN, message = SignupDto.POLICY_VERSION_MESSAGE) String version) {
     }
 
     // 소셜로만 가입한 계정은 password 를 보내지 않는다

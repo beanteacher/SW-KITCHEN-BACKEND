@@ -7,6 +7,8 @@ import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
 import com.swkitchen.common.exception.ErrorCode;
+import com.swkitchen.estimate.repository.EstimateItemRepository;
+import com.swkitchen.order.repository.SalesOrderItemRepository;
 import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.Material;
 import com.swkitchen.product.domain.OptionImage;
@@ -62,6 +64,8 @@ public class ProductService {
     private final ProductDetailImageRepository productDetailImageRepository;
     private final OptionImageRepository optionImageRepository;
     private final ImageProperties imageProperties;
+    private final SalesOrderItemRepository orderItemRepository;
+    private final EstimateItemRepository estimateItemRepository;
 
     /** 관리 화면(등록·수정)에 띄울 제품 전체 데이터를 읽는다 */
     @Transactional(readOnly = true)
@@ -227,16 +231,28 @@ public class ProductService {
         return kept;
     }
 
-    /** 요청에 없는 기존 옵션 = 지울 옵션. 잡아 둔 수량이 있으면 지울 수 없다 */
-    private static List<ProductOption> checkRemovableOptions(List<ProductOption> existing, Set<Long> keptIds) {
+    /** 요청에 없는 기존 옵션 = 지울 옵션. 잡아 둔 수량이 있거나 주문·견적에 쓰였으면 지울 수 없다. 막힌 옵션은 상품 코드를 담는다 */
+    private List<ProductOption> checkRemovableOptions(List<ProductOption> existing, Set<Long> keptIds) {
         List<ProductOption> removed = existing.stream()
             .filter(option -> !keptIds.contains(option.getId()))
             .toList();
-        // 주문·견적 기능을 만들면 거기에 쓰인 옵션도 지우지 못하게 막는다
-        if (removed.stream().anyMatch(option -> option.getReservedQty() > 0)) {
-            throw new AppException(ErrorCode.OPTION_IN_USE);
+        List<ErrorResponse.FieldError> blocked = removed.stream()
+            .filter(option -> option.getReservedQty() > 0 || isUsed(List.of(option)))
+            .map(option -> new ErrorResponse.FieldError("options", option.getProductCode()))
+            .toList();
+        if (!blocked.isEmpty()) {
+            throw new AppException(ErrorCode.OPTION_IN_USE, blocked);
         }
         return removed;
+    }
+
+    /** 주문·견적 품목이 가리키는 옵션이 있다 */
+    private boolean isUsed(List<ProductOption> options) {
+        if (options.isEmpty()) {
+            return false;
+        }
+        List<Long> ids = options.stream().map(ProductOption::getId).toList();
+        return orderItemRepository.existsByProductOptionIdIn(ids) || estimateItemRepository.existsByProductOptionIdIn(ids);
     }
 
     /** 새 옵션 번호가 99번을 넘지 않는지 본다. 지운 번호는 다시 쓰지 않아 지운 것도 센다 */
@@ -271,15 +287,15 @@ public class ProductService {
         productRepository.deleteAll(products);
     }
 
-    /** 주문·견적 기능을 만들면 거기에 쓰인 제품도 막는다. 막힌 제품은 요청의 몇 번째 id 인지와 이름을 담는다 */
-    private static void checkDeletable(List<Long> ids, List<Product> products) {
+    /** 잡아 둔 수량이 있거나 주문·견적에 쓰인 제품은 막는다. 막힌 제품은 요청의 몇 번째 id 인지와 이름을 담는다 */
+    private void checkDeletable(List<Long> ids, List<Product> products) {
         Map<Long, Product> byId = products.stream().collect(Collectors.toMap(Product::getId, Function.identity()));
         List<ErrorResponse.FieldError> blocked = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         for (int i = 0; i < ids.size(); i++) {
             Product product = byId.get(ids.get(i));
             boolean reserved = product.getOptions().stream().anyMatch(option -> option.getReservedQty() > 0);
-            if (reserved && seen.add(product.getId())) {
+            if ((reserved || isUsed(product.getOptions())) && seen.add(product.getId())) {
                 blocked.add(new ErrorResponse.FieldError("ids[" + i + "]", product.getName()));
             }
         }

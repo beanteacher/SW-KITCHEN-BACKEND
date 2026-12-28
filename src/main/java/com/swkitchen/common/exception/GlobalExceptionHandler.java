@@ -1,6 +1,7 @@
 package com.swkitchen.common.exception;
 
 import com.swkitchen.common.dto.ErrorResponse;
+import com.swkitchen.common.payment.PaymentGatewayException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -27,6 +29,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ErrorResponse> handleApp(AppException e) {
         return toResponse(e.getErrorCode(), e.getErrors());
+    }
+
+    /** 결제 업체를 부르지 못했다. 업체 응답에 개인정보가 있을 수 있어 메시지만 남긴다 */
+    @ExceptionHandler(PaymentGatewayException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentGateway(PaymentGatewayException e) {
+        log.warn("결제 업체 호출 실패: {}", e.getMessage());
+        return toResponse(ErrorCode.PAYMENT_GATEWAY_ERROR, null);
     }
 
     /**
@@ -43,8 +52,10 @@ public class GlobalExceptionHandler {
         return toResponse(ErrorCode.VALIDATION_ERROR, errors);
     }
 
+    // HandlerMethodValidationException: 쿼리 파라미터에 단 검사(@Size 등)가 틀림
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-        MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
+        MissingServletRequestParameterException.class, MissingServletRequestPartException.class,
+        HandlerMethodValidationException.class})
     public ResponseEntity<ErrorResponse> handleBadRequest(Exception e) {
         return toResponse(ErrorCode.VALIDATION_ERROR, null);
     }

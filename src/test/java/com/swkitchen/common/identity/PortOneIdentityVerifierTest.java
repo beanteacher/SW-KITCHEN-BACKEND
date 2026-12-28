@@ -16,7 +16,7 @@ class PortOneIdentityVerifierTest {
     @Test
     @DisplayName("인증 완료 결과를 우리 모양으로 바꾸고, 성별은 M / F 로 바꾼다")
     void verified() {
-        var response = new PortOneIdentityVerifier.Response("iv-1", "VERIFIED", CUSTOMER, VERIFIED_AT);
+        PortOneIdentityVerifier.Response response = new PortOneIdentityVerifier.Response("iv-1", "VERIFIED", CUSTOMER, VERIFIED_AT);
 
         assertThat(response.toVerifiedPerson()).contains(new VerifiedPerson(
             "iv-1", "ci-value", "김주방", LocalDate.of(1990, 5, 12), "M", "01012345678", VERIFIED_AT));
@@ -62,7 +62,7 @@ class PortOneIdentityVerifierTest {
     @Test
     @DisplayName("빈 칸 채우기는 이미 있는 값을 바꾸지 않는다")
     void fillKeepsRealValues() {
-        var response = new PortOneIdentityVerifier.Response("iv-1", "VERIFIED", CUSTOMER, VERIFIED_AT);
+        PortOneIdentityVerifier.Response response = new PortOneIdentityVerifier.Response("iv-1", "VERIFIED", CUSTOMER, VERIFIED_AT);
 
         assertThat(response.withSimulatorBlanksFilled()).isEqualTo(response);
     }

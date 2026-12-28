@@ -1,6 +1,5 @@
 package com.swkitchen.estimate.domain;
 
-import com.swkitchen.product.domain.Dimensions;
 import com.swkitchen.product.domain.ProductOption;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -63,14 +62,13 @@ public class EstimateItem {
 
     /** 등록된 제품 옵션을 넣는다. 구분·품명·규격·상품 코드·단가는 지금 옵션 값을 복사한다 */
     public static EstimateItem catalog(Estimate estimate, int lineNo, ProductOption option, int quantity) {
-        Dimensions size = option.getDimensions();
         EstimateItem item = new EstimateItem();
         item.estimate = estimate;
         item.lineNo = lineNo;
         item.itemType = ItemType.from(option.getProduct().getSalesType());
         item.productOption = option;
         item.itemName = option.getProduct().getName();
-        item.spec = "%d*%d*%d".formatted(size.widthMm(), size.depthMm(), size.heightMm());
+        item.spec = option.getDimensions().spec();
         item.productCode = option.getProductCode();
         item.quantity = quantity;
         item.unitPrice = option.getPrice().getSalePrice();

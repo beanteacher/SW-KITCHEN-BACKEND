@@ -9,4 +9,9 @@ public record Dimensions(
         @Column(nullable = false) int widthMm,
         @Column(nullable = false) int depthMm,
         @Column(nullable = false) int heightMm) {
+
+    /** 견적서·주문·장바구니에 보이는 규격. 예: 1260*800*1900 */
+    public String spec() {
+        return "%d*%d*%d".formatted(widthMm, depthMm, heightMm);
+    }
 }

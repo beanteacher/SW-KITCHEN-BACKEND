@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.ResponseCookie;
 
 class AuthCookiesTest {
 
@@ -21,14 +22,14 @@ class AuthCookiesTest {
     @Test
     @DisplayName("Secure 를 꺼도 HttpOnly·SameSite=Lax 는 그대로다")
     void othersKept() {
-        var cookie = cookies(false).accessToken("t");
+        ResponseCookie cookie = cookies(false).accessToken("t");
 
         assertThat(cookie.isHttpOnly()).isTrue();
         assertThat(cookie.getSameSite()).isEqualTo("Lax");
     }
 
     private static AuthCookies cookies(Boolean secure) {
-        var jwt = new SecurityProperties.Jwt("secret", Duration.ofMinutes(30), Duration.ofDays(14));
+        SecurityProperties.Jwt jwt = new SecurityProperties.Jwt("secret", Duration.ofMinutes(30), Duration.ofDays(14));
         return new AuthCookies(new SecurityProperties(jwt, Map.of(), null, secure, null));
     }
 }

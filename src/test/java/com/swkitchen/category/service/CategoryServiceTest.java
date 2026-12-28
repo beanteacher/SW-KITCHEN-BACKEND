@@ -142,7 +142,6 @@ class CategoryServiceTest {
     @DisplayName("수정: 제품이 없는 분류는 약어를 바꾼다")
     void updateAbbr() {
         given(categoryRepository.findById(2L)).willReturn(Optional.of(kitchen));
-        given(categoryRepository.findByParentId(2L)).willReturn(List.of());
         given(productRepository.existsByCategoryIdIn(List.of(2L))).willReturn(false);
 
         categoryService.update(2L, new CategoryDto.UpdateRequest(null, "CK"));
@@ -165,7 +164,6 @@ class CategoryServiceTest {
     @DisplayName("수정: 대분류는 아래 중분류에 제품이 있어도 약어를 못 바꾼다")
     void updateAbbrLockedTop() {
         given(categoryRepository.findById(1L)).willReturn(Optional.of(fridge));
-        given(categoryRepository.findByParentId(1L)).willReturn(List.of(upright, table));
         given(productRepository.existsByCategoryIdIn(List.of(1L, 11L, 12L))).willReturn(true);
 
         assertErrorCode(() -> categoryService.update(1L, new CategoryDto.UpdateRequest(null, "FR")),
@@ -188,7 +186,6 @@ class CategoryServiceTest {
     @DisplayName("수정: 형제와 약어가 겹치면 CATEGORY_ABBR_DUPLICATE")
     void updateDuplicateAbbr() {
         given(categoryRepository.findById(2L)).willReturn(Optional.of(kitchen));
-        given(categoryRepository.findByParentId(2L)).willReturn(List.of());
         given(categoryRepository.existsByParentIdAndAbbr(null, "RF")).willReturn(true);
 
         assertErrorCode(() -> categoryService.update(2L, new CategoryDto.UpdateRequest(null, "RF")),

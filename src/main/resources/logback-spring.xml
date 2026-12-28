@@ -23,6 +23,23 @@
     <appender-ref ref="FILE_DELETE_FAILURE"/>
   </logger>
 
+  <!-- 처리 중인 자동 취소, 실패로 끝난 취소, 환불 뒤 저장되지 않은 주문을 한 줄에 한 건씩 남긴다.
+       직원은 결제 번호로 포트원 콘솔에서 결과를 확인하고 필요하면 다시 취소한다. -->
+  <appender name="PAYMENT_CANCEL_FAILURE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${LOG_DIR}/payment-cancel-failures.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${LOG_DIR}/payment-cancel-failures.%d{yyyy-MM}.log</fileNamePattern>
+      <maxHistory>24</maxHistory>
+    </rollingPolicy>
+    <encoder>
+      <pattern>%d{yyyy-MM-dd HH:mm:ss} %msg%n</pattern>
+    </encoder>
+  </appender>
+
+  <logger name="com.swkitchen.common.payment.PaymentCancelFailureLogger" level="INFO">
+    <appender-ref ref="PAYMENT_CANCEL_FAILURE"/>
+  </logger>
+
   <root level="INFO">
     <appender-ref ref="CONSOLE"/>
   </root>

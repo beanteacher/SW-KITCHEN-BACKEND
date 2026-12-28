@@ -67,4 +67,6 @@ tasks.named('test') {
     useJUnitPlatform()
     // 운영은 켜질 때 한국 시각으로 정한다(KoreaTimeZoneConfig). 테스트도 CI 서버 시간대(UTC)와 상관없이 같게 둔다
     systemProperty 'user.timezone', 'Asia/Seoul'
+    // 로컬 .env 에 E2E 용 가짜 결제사를 켜 두어도 테스트는 늘 끈다 (켜야 하는 테스트는 @SpringBootTest properties 로 켠다)
+    systemProperty 'portone.fake-payment', 'false'
 }

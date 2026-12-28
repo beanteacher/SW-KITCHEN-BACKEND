@@ -107,7 +107,7 @@ class EstimateAssignConcurrencyTest {
             assertThat(conflictCodes).hasSize(STAFF_COUNT - 1).containsOnly("ESTIMATE_ALREADY_ASSIGNED");
         }
 
-        Long staffId = jdbc.queryForObject("SELECT staff_id FROM estimate_request WHERE id = ?", Long.class, request.getId());
+        Long staffId = jdbc.queryForObject("SELECT staff_account_id FROM estimate_request WHERE id = ?", Long.class, request.getId());
         Integer version = jdbc.queryForObject("SELECT version FROM estimate_request WHERE id = ?", Integer.class, request.getId());
         assertThat(staffs).extracting(Account::getId).contains(staffId);
         assertThat(version).isEqualTo(1);

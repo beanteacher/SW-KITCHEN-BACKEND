@@ -1,5 +1,6 @@
 package com.swkitchen.auth.controller;
 
+import static org.hamcrest.Matchers.hasItem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.swkitchen.TestcontainersConfig;
 import com.swkitchen.auth.domain.RefreshToken;
 import com.swkitchen.auth.repository.RefreshTokenRepository;
@@ -29,9 +32,13 @@ import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +51,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 // 테스트는 로컬 설정으로 켜지지만, 쿠키 모양은 운영(Secure 켬)과 같게 확인한다
@@ -53,6 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Import(TestcontainersConfig.class)
 @Transactional
 class AuthControllerTest {
+
+    static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
     MockMvc mvc;
@@ -397,8 +407,66 @@ class AuthControllerTest {
             .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
+    @Test
+    @DisplayName("아이디 20자·비밀번호 72자·보안문자 2048자는 칸 검사를 통과한다 (없는 계정이라 401)")
+    void loginBoundary() throws Exception {
+        String body = "{\"userId\":\"%s\",\"password\":\"%s\",\"captchaToken\":\"%s\"}"
+            .formatted("a".repeat(20), "a".repeat(72), "a".repeat(2048));
+
+        loginWith(body).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("loginCases")
+    @DisplayName("로그인 칸이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    void loginValidation(String field, String json, String message) throws Exception {
+        expectFieldError(loginWith(withField("{\"userId\":\"staff1\",\"password\":\"pass1234\"}", field, json)), field, message);
+    }
+
+    static Stream<Arguments> loginCases() {
+        return Stream.of(
+            Arguments.of("userId", "\" \"", "아이디를 입력해 주세요."),
+            Arguments.of("userId", "\"%s\"".formatted("a".repeat(21)), "아이디는 20자 이하입니다."),
+            Arguments.of("password", "\"\"", "비밀번호를 입력해 주세요."),
+            Arguments.of("password", "\"%s\"".formatted("a".repeat(73)), "비밀번호는 72자 이하입니다."),
+            Arguments.of("captchaToken", "\"%s\"".formatted("a".repeat(2049)), "보안문자 값이 너무 깁니다."));
+    }
+
+    @Test
+    @DisplayName("비밀번호 변경: 현재 비밀번호가 비었거나 72자를 넘으면 400, 새 비밀번호가 비면 400 이고 그 문구를 알린다. 72바이트는 받는다")
+    void changePasswordValidation() throws Exception {
+        Cookie access = login("staff1", "pass1234").andReturn().getResponse().getCookie("access_token");
+
+        expectFieldError(changePassword("", "newpass", access), "currentPassword", "현재 비밀번호를 입력해 주세요.");
+        expectFieldError(changePassword("a".repeat(73), "newpass", access), "currentPassword", "비밀번호는 72자 이하입니다.");
+        expectFieldError(changePassword("pass1234", "", access), "newPassword", "새 비밀번호를 입력해 주세요.");
+        changePassword("pass1234", "가".repeat(24), access).andExpect(status().isOk());
+    }
+
+    static String withField(String body, String field, String json) throws Exception {
+        ObjectNode node = (ObjectNode) JSON.readTree(body);
+        node.set(field, JSON.readTree(json));
+        return node.toString();
+    }
+
+    static void expectFieldError(ResultActions result, String field, String message) throws Exception {
+        result.andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.errors[?(@.field == '%s')].message".formatted(field)).value(hasItem(message)));
+    }
+
+    private ResultActions loginWith(String body) throws Exception {
+        return mvc.perform(post("/api/v1/auth/login")
+            .with(request -> {
+                request.setRemoteAddr(ip);
+                return request;
+            })
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body));
+    }
+
     private ResultActions changePassword(String current, String next, Cookie... cookies) throws Exception {
-        var request = patch("/api/v1/auth/password")
+        MockHttpServletRequestBuilder request = patch("/api/v1/auth/password")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"currentPassword\":\"" + current + "\",\"newPassword\":\"" + next + "\"}");
         if (cookies.length > 0) {
