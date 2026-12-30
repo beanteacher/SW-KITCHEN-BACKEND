@@ -1,6 +1,8 @@
 package com.swkitchen.product.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,6 +30,7 @@ import com.swkitchen.product.repository.ProductOptionRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -315,7 +318,7 @@ class AdminProductControllerTest {
     }
 
     @Test
-    @DisplayName("삭제: 잡아 둔 수량이 있는 제품이 섞이면 409 와 막힌 제품을 주고 아무것도 지우지 않는다. 없는 제품은 404")
+    @DisplayName("삭제 가능한 제품만 지우고 중복을 제외한 실패 사유를 요청 순서로 돌려준다")
     void deleteBlocked() throws Exception {
         int free = createSimple("냉장고 A", 1200);
         int held = createSimple("냉장고 B", 1500);
@@ -325,30 +328,46 @@ class AdminProductControllerTest {
         em.flush();
         em.clear();
 
-        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + free, "" + held).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("PRODUCT_IN_USE"))
-            .andExpect(jsonPath("$.errors[0].field").value("ids[1]"))
-            .andExpect(jsonPath("$.errors[0].message").value("냉장고 B"));
+        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + free, "" + held, "" + free, "999999", "" + held)
+                .cookie(accessToken(Role.STAFF)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.success").value(true))
+            .andExpect(jsonPath("$.data.deletedCount").value(1))
+            .andExpect(jsonPath("$.data.failedCount").value(2))
+            .andExpect(jsonPath("$.data.failed.length()").value(2))
+            .andExpect(jsonPath("$.data.failed[0].id").value(held))
+            .andExpect(jsonPath("$.data.failed[0].name").value("냉장고 B"))
+            .andExpect(jsonPath("$.data.failed[0].code").value("PRODUCT_IN_USE"))
+            .andExpect(jsonPath("$.data.failed[0].message").value("잡아 둔 수량 있음"))
+            .andExpect(jsonPath("$.data.failed[1].id").value(999999))
+            .andExpect(jsonPath("$.data.failed[1].name").value(nullValue()))
+            .andExpect(jsonPath("$.data.failed[1].code").value("PRODUCT_NOT_FOUND"))
+            .andExpect(jsonPath("$.data.failed[1].message").value("이미 삭제된 제품"));
+        em.flush();
+        em.clear();
         mvc.perform(get("/api/v1/admin/product/" + free).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isOk());
-
-        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + free, "999999").cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("$.code").value("PRODUCT_NOT_FOUND"));
-        mvc.perform(get("/api/v1/admin/product/" + free).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isOk());
+            .andExpect(status().isNotFound());
+        assertThat(optionRepository.findAll())
+            .noneMatch(option -> option.getProduct().getId() == free);
+        mvc.perform(get("/api/v1/admin/product/" + held).cookie(accessToken(Role.STAFF)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.images[0].key").value(KEY1))
+            .andExpect(jsonPath("$.data.options[0].reservedQty").value(1))
+            .andExpect(jsonPath("$.data.options[0].images[0].key").value(KEY2));
     }
 
     @Test
-    @DisplayName("삭제: 고르지 않았거나 20개를 넘으면 400, 로그인 안 하면 401, 고객은 403 이다")
+    @DisplayName("삭제: 고르지 않았거나 100개를 넘으면 400, 로그인 안 하면 401, 고객은 403 이다")
     void deleteErrors() throws Exception {
         int id = createSimple("냉장고 A", 1200);
-        String[] tooMany = new String[21];
+        String[] tooMany = new String[101];
         for (int i = 0; i < tooMany.length; i++) {
-            tooMany[i] = String.valueOf(i + 1);
+            tooMany[i] = String.valueOf(i + 1000000);
         }
 
+        mvc.perform(delete("/api/v1/admin/product").param("ids", Arrays.copyOf(tooMany, 100))
+                .cookie(accessToken(Role.STAFF)))
+            .andExpect(status().isOk());
         mvc.perform(delete("/api/v1/admin/product").cookie(accessToken(Role.STAFF)))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].field").value("ids"))
@@ -356,7 +375,7 @@ class AdminProductControllerTest {
         mvc.perform(delete("/api/v1/admin/product").param("ids", tooMany).cookie(accessToken(Role.STAFF)))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].field").value("ids"))
-            .andExpect(jsonPath("$.errors[0].message").value("한 번에 20개까지 삭제할 수 있습니다."));
+            .andExpect(jsonPath("$.errors[0].message").value("한 번에 100개까지 삭제할 수 있습니다."));
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id))
             .andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/v1/admin/product").param("ids", "" + id).cookie(accessToken(Role.CUSTOMER)))
@@ -365,11 +384,9 @@ class AdminProductControllerTest {
             .andExpect(status().isOk());
     }
 
-    // 재고품 옵션 하나에 재질·사양·이미지·상세 이미지·옵션 이미지를 모두 단 제품
     @Test
-    @DisplayName("주문에 쓰인 제품은 삭제하면 409 PRODUCT_IN_USE, 그 옵션을 빼고 저장하면 409 OPTION_IN_USE 이다 (주문 기록이 옵션을 가리킨다)")
+    @DisplayName("주문에 쓰인 제품은 삭제 실패 목록에 남고 그 옵션을 빼고 저장하면 409 이다")
     void usedByOrder() throws Exception {
-        int free = createSimple("냉장고 A", 1200);
         int ordered = createSimple("냉장고 B", 1500);
         ProductOption option = optionRepository.findAll().stream()
             .filter(o -> o.getProduct().getId() == ordered)
@@ -389,10 +406,12 @@ class AdminProductControllerTest {
         orderItemRepository.save(SalesOrderItem.catalog(order, 1, option, 1));
         em.flush();
 
-        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + free, "" + ordered).cookie(accessToken(Role.STAFF)))
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("PRODUCT_IN_USE"))
-            .andExpect(jsonPath("$.errors[0].message").value("냉장고 B"));
+        mvc.perform(delete("/api/v1/admin/product").param("ids", "" + ordered).cookie(accessToken(Role.STAFF)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.deletedCount").value(0))
+            .andExpect(jsonPath("$.data.failedCount").value(1))
+            .andExpect(jsonPath("$.data.failed[0].code").value("PRODUCT_IN_USE"))
+            .andExpect(jsonPath("$.data.failed[0].message").value("주문·견적에 사용"));
         update(ordered, """
             { "categoryId": %d, "name": "냉장고 B", "salesType": "STOCK", "manufacturer": "우성", "origin": "국산",
               "options": [ { "widthMm": 1800, "depthMm": 600, "heightMm": 800, "listPrice": 10000,
@@ -403,6 +422,7 @@ class AdminProductControllerTest {
             .andExpect(jsonPath("$.errors[0].message").value(option.getProductCode()));
     }
 
+    // 재고품 옵션 하나에 재질·사양·이미지·상세 이미지·옵션 이미지를 모두 단 제품
     private int createSimple(String name, int widthMm) throws Exception {
         String response = create("""
             { "categoryId": %d, "name": "%s", "salesType": "STOCK", "manufacturer": "우성", "origin": "국산",

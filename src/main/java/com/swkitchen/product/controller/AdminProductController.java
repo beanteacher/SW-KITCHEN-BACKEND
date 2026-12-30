@@ -1,6 +1,7 @@
 package com.swkitchen.product.controller;
 
 import com.swkitchen.common.dto.ApiResponse;
+import com.swkitchen.common.dto.BulkDeleteResponse;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.product.dto.ProductDto;
 import com.swkitchen.product.service.ProductService;
@@ -59,9 +60,9 @@ public class AdminProductController {
     }
 
     @DeleteMapping
-    public ResponseEntity<ApiResponse<Void>> delete(@Valid ProductDto.DeleteRequest request) {
-        productService.delete(request.ids());
+    public ResponseEntity<ApiResponse<BulkDeleteResponse>> delete(@Valid ProductDto.DeleteRequest request) {
+        BulkDeleteResponse result = productService.delete(request.ids());
 
-        return ResponseEntity.ok(ApiResponse.success(null));
+        return ResponseEntity.ok(ApiResponse.success(result));
     }
 }

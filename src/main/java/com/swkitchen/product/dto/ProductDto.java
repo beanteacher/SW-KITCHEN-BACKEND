@@ -137,7 +137,7 @@ public class ProductDto {
     // 관리 목록에서 고른 제품들. 쿼리 ids=1&ids=2 로 받는다
     public record DeleteRequest(
             @NotEmpty(message = "삭제할 제품을 골라 주세요.")
-            @Size(max = 20, message = "한 번에 20개까지 삭제할 수 있습니다.")
+            @Size(max = 100, message = "한 번에 100개까지 삭제할 수 있습니다.")
             List<@NotNull(message = "삭제할 제품을 골라 주세요.") Long> ids) {
     }
 

@@ -3,6 +3,7 @@ package com.swkitchen.product.service;
 import com.swkitchen.category.domain.Category;
 import com.swkitchen.category.repository.CategoryRepository;
 import com.swkitchen.common.config.ImageProperties;
+import com.swkitchen.common.dto.BulkDeleteResponse;
 import com.swkitchen.common.dto.ErrorResponse;
 import com.swkitchen.common.dto.PageResponse;
 import com.swkitchen.common.exception.AppException;
@@ -264,17 +265,28 @@ public class ProductService {
     }
 
     /**
-     * 고른 제품을 모두 지운다. 하나라도 없거나 지울 수 없으면 아무것도 지우지 않는다.
+     * 지울 수 있는 제품만 지우고 나머지는 요청 순서대로 사유를 돌려준다.
      * FK 가 RESTRICT 라 옵션 이미지 → 옵션 → 사양·이미지 → 제품(재질은 제품과 함께) 순서로 지운다.
      * 상품 코드 번호는 되돌리지 않아 지운 번호를 다시 쓰지 않는다. S3 의 이미지 파일은 남긴다
      */
-    public void delete(List<Long> ids) {
+    public BulkDeleteResponse delete(List<Long> ids) {
         List<Long> distinctIds = ids.stream().distinct().toList();
-        List<Product> products = productRepository.findAllById(distinctIds);
-        if (products.size() != distinctIds.size()) {
-            throw new AppException(ErrorCode.PRODUCT_NOT_FOUND);
+        Map<Long, Product> byId = productRepository.findAllById(distinctIds).stream()
+            .collect(Collectors.toMap(Product::getId, Function.identity()));
+        List<Product> products = new ArrayList<>();
+        List<BulkDeleteResponse.Failure> failed = new ArrayList<>();
+        for (Long id : distinctIds) {
+            Product product = byId.get(id);
+            if (product == null) {
+                failed.add(BulkDeleteResponse.Failure.of(id, null, ErrorCode.PRODUCT_NOT_FOUND, "이미 삭제된 제품"));
+            } else if (product.getOptions().stream().anyMatch(option -> option.getReservedQty() > 0)) {
+                failed.add(BulkDeleteResponse.Failure.of(id, product.getName(), ErrorCode.PRODUCT_IN_USE, "잡아 둔 수량 있음"));
+            } else if (isUsed(product.getOptions())) {
+                failed.add(BulkDeleteResponse.Failure.of(id, product.getName(), ErrorCode.PRODUCT_IN_USE, "주문·견적에 사용"));
+            } else {
+                products.add(product);
+            }
         }
-        checkDeletable(ids, products);
 
         // 일괄 삭제(deleteAllInBatch)를 쓰면 지운 옵션이 영속성 컨텍스트에 남아 지운 제품을 가리킨다. 엔티티로 하나씩 지운다
         for (Product product : products) {
@@ -285,23 +297,8 @@ public class ProductService {
             productDetailImageRepository.deleteAll(product.getDetailImages());
         }
         productRepository.deleteAll(products);
-    }
 
-    /** 잡아 둔 수량이 있거나 주문·견적에 쓰인 제품은 막는다. 막힌 제품은 요청의 몇 번째 id 인지와 이름을 담는다 */
-    private void checkDeletable(List<Long> ids, List<Product> products) {
-        Map<Long, Product> byId = products.stream().collect(Collectors.toMap(Product::getId, Function.identity()));
-        List<ErrorResponse.FieldError> blocked = new ArrayList<>();
-        Set<Long> seen = new HashSet<>();
-        for (int i = 0; i < ids.size(); i++) {
-            Product product = byId.get(ids.get(i));
-            boolean reserved = product.getOptions().stream().anyMatch(option -> option.getReservedQty() > 0);
-            if ((reserved || isUsed(product.getOptions())) && seen.add(product.getId())) {
-                blocked.add(new ErrorResponse.FieldError("ids[" + i + "]", product.getName()));
-            }
-        }
-        if (!blocked.isEmpty()) {
-            throw new AppException(ErrorCode.PRODUCT_IN_USE, blocked);
-        }
+        return new BulkDeleteResponse(products.size(), failed);
     }
 
     /**
