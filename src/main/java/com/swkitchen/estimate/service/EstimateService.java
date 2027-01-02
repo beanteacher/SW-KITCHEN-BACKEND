@@ -590,8 +590,10 @@ public class EstimateService {
         }
         itemRepository.flush();
 
+        ItemTextComparator textOrder = new ItemTextComparator();
         List<EstimateItem> sorted = estimate.getItems().stream()
-            .sorted(Comparator.comparing(EstimateItem::getItemName).thenComparing(EstimateItem::getSpec))
+            .sorted(Comparator.comparing(EstimateItem::getItemName, textOrder)
+                .thenComparing(EstimateItem::getSpec, textOrder))
             .toList();
         for (int i = 0; i < sorted.size(); i++) {
             sorted.get(i).changeLineNo(i + 1);

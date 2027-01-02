@@ -662,4 +662,28 @@ class EstimateCompleteControllerTest {
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
     }
+
+    @Test
+    @DisplayName("견적 완료와 수정 때 품명과 규격의 900이 큰 숫자보다 앞 번호로 저장된다")
+    void numericLineNumbers() throws Exception {
+        String first = complete(x, null, """
+            [{"itemType":"CUSTOM","itemName":"1조 싱크대 1000","spec":"1000","quantity":1,"unitPrice":10000},
+             {"itemType":"CUSTOM","itemName":"1조 싱크대 900","spec":"900","quantity":1,"unitPrice":10000}]
+            """).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertStoredLines("900", "1000");
+
+        String quotedAt = JsonPath.read(first, "$.data.estimate.quotedAt");
+        complete(x, quotedAt, """
+            [{"itemType":"CUSTOM","itemName":"싱크대","spec":"1200 × 700","quantity":1,"unitPrice":10000},
+             {"itemType":"CUSTOM","itemName":"싱크대","spec":"900 × 700","quantity":1,"unitPrice":10000}]
+            """).andExpect(status().isOk());
+        assertStoredLines("900 × 700", "1200 × 700");
+    }
+
+    private void assertStoredLines(String first, String second) {
+        assertThat(jdbc.queryForList("""
+            SELECT CONCAT(i.line_no, '-', i.spec) FROM estimate_item i
+            JOIN estimate e ON e.id = i.estimate_id WHERE e.estimate_request_id = ? ORDER BY i.line_no
+            """, String.class, request.getId())).containsExactly("1-" + first, "2-" + second);
+    }
 }
