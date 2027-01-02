@@ -63,7 +63,7 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
     public Page<EstimateDto.AdminRow> searchAdmin(EstimateDto.AdminSearchRequest request, Long staffId, Pageable pageable) {
         BooleanExpression[] conditions = {
             request.status() == null ? null : estimateRequest.status.eq(request.status()),
-            assignedTo(request.status(), staffId),
+            assignedTo(staffId),
             request.from() == null ? null : estimateRequest.createdAt.goe(request.from().atStartOfDay()),
             request.to() == null ? null : estimateRequest.createdAt.lt(request.to().plusDays(1).atStartOfDay()),
             customerOrStoreNameMatches(request.keyword()),
@@ -101,12 +101,8 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
         return new PageImpl<>(rows, pageable, total);
     }
 
-    // 견적 요청은 아직 아무도 맡지 않아 모든 직원에게 보인다
-    private static BooleanExpression assignedTo(EstimateStatus status, Long staffId) {
-        if (staffId != null) {
-            return estimateRequest.staff.id.eq(staffId);
-        }
-        return status == EstimateStatus.REQUESTED ? estimateRequest.staff.isNull() : null;
+    private static BooleanExpression assignedTo(Long staffId) {
+        return staffId == null ? null : estimateRequest.staff.id.eq(staffId);
     }
 
     private static BooleanExpression customerOrStoreNameMatches(String keyword) {

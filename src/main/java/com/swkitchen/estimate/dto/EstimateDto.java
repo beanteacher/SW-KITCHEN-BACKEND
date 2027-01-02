@@ -249,7 +249,7 @@ public class EstimateDto {
             regionSido = regionSido == null || regionSido.isBlank() ? null : regionSido;
             regionSigungu = regionSigungu == null || regionSigungu.isBlank() ? null : regionSigungu;
             if (orderBy == null) {
-                orderBy = status == EstimateStatus.REQUESTED ? AdminOrderBy.CREATED_ASC : AdminOrderBy.CREATED_DESC;
+                orderBy = AdminOrderBy.CREATED_DESC;
             }
         }
 

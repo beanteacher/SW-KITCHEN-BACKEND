@@ -167,9 +167,9 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("견적 요청 탭은 모든 직원에게 오래된 요청순으로 보인다. 견적서 칸은 비어 있다")
+    @DisplayName("견적 요청은 모든 직원에게 오래된 요청순으로 보인다. 견적서 칸은 비어 있다")
     void requestedTab() throws Exception {
-        search(x, "status=REQUESTED")
+        search(x, "status=REQUESTED&orderBy=CREATED_ASC")
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue(), newer.getId().intValue())))
             .andExpect(jsonPath("$.data.content[0].customerName").value("김주방"))
@@ -181,7 +181,15 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("담당자 배정 탭은 담당자에게 자기가 맡은 견적만, 관리자에게는 모두 담당자 이름과 함께 보인다")
+    @DisplayName("견적 요청에서 정렬을 지정하지 않으면 최신 요청부터 보인다")
+    void requestedDefaultsToNewestFirst() throws Exception {
+        search(x, "status=REQUESTED")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue(), older.getId().intValue())));
+    }
+
+    @Test
+    @DisplayName("담당자 배정 상태에서는 담당자에게 자기가 맡은 견적만, 관리자에게는 모두 담당자 이름과 함께 보인다")
     void assignedTab() throws Exception {
         search(x, "status=ASSIGNED")
             .andExpect(jsonPath("$.data.totalElements").value(1))
@@ -210,7 +218,7 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("견적 완료 탭은 견적일·수정일·합계를 준다")
+    @DisplayName("견적 완료 상태에서는 견적일·수정일·합계를 준다")
     void quotedTab() throws Exception {
         EstimateRequest request = requestRepository.findById(xs.getId()).orElseThrow();
         estimateRepository.saveAndFlush(Estimate.create(
@@ -259,7 +267,7 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("담당 배정을 누르면 내가 맡아 담당자 배정 상태가 되고 version 이 오른다. 견적 요청 탭과 메뉴 개수에서 빠진다")
+    @DisplayName("담당 배정을 누르면 내가 맡아 담당자 배정 상태가 되고 version 이 오른다. 견적 요청 목록에서 빠지고 메뉴의 요청 건수가 줄어든다")
     void assign() throws Exception {
         assign(older, x)
             .andExpect(status().isOk());
@@ -568,23 +576,8 @@ class AdminEstimateControllerTest {
     }
 
     @ParameterizedTest(name = "{0} = {1}")
-    @MethodSource("searchCases")
-    @DisplayName("탭 목록 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
-    void searchValidation(String field, String query, String message) throws Exception {
-        expectFieldError(search(x, query), field, message);
-    }
-
-    static Stream<Arguments> searchCases() {
-        String long21 = "가".repeat(21);
-        return Stream.of(
-            Arguments.of("keyword", "status=REQUESTED&keyword=" + long21, "검색어는 20자 이하입니다."),
-            Arguments.of("regionSido", "status=REQUESTED&regionSido=" + long21, "시·도는 20자 이하입니다."),
-            Arguments.of("regionSigungu", "status=REQUESTED&regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."));
-    }
-
-    @ParameterizedTest(name = "{0} = {1}")
     @MethodSource("estimateCases")
-    @DisplayName("견적 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
+    @DisplayName("견적 목록 조회 조건이 틀리면 400 VALIDATION_ERROR 이고 그 칸과 문구를 알린다")
     void estimateValidation(String field, String query, String message) throws Exception {
         expectFieldError(search(admin, query), field, message);
     }
