@@ -234,9 +234,11 @@ public class EstimateDto {
         }
     }
 
-    // 백오피스 견적 요청·견적서 화면의 탭 목록. 탭(status)마다 기본 정렬이 다르다
     public record AdminSearchRequest(
-            @NotNull(message = "탭을 골라 주세요.") EstimateStatus status,
+            EstimateStatus status,
+            Long staffId,
+            LocalDate from,
+            LocalDate to,
             @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
             @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
             @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
@@ -246,40 +248,9 @@ public class EstimateDto {
             keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
             regionSido = regionSido == null || regionSido.isBlank() ? null : regionSido;
             regionSigungu = regionSigungu == null || regionSigungu.isBlank() ? null : regionSigungu;
-            // 탭이 없으면 정렬은 정하지 않는다 (@NotNull 이 400 으로 막는다)
-            if (orderBy == null && status != null) {
-                orderBy = switch (status) {
-                    case REQUESTED -> AdminOrderBy.CREATED_ASC;
-                    case ASSIGNED -> AdminOrderBy.CREATED_DESC;
-                    // 견적서 화면(견적 완료·주문 완료·취소)은 최근에 견적한 것부터
-                    case QUOTED, ORDERED, CANCELED -> AdminOrderBy.QUOTED_DESC;
-                };
+            if (orderBy == null) {
+                orderBy = status == EstimateStatus.REQUESTED ? AdminOrderBy.CREATED_ASC : AdminOrderBy.CREATED_DESC;
             }
-        }
-
-        // "중구"처럼 여러 시·도에 같은 이름이 있어 시·군·구만으로는 거르지 않는다
-        @AssertTrue(message = "시·도를 먼저 골라 주세요.")
-        public boolean isRegionSidoChosen() {
-            return regionSigungu == null || regionSido != null;
-        }
-    }
-
-    // 관리자의 전체 견적. 상태는 여러 개(없으면 모두), 요청 기간은 요청일 기준이고 끝날도 넣는다
-    public record AllSearchRequest(
-            List<EstimateStatus> status,
-            Long staffId,
-            LocalDate from,
-            LocalDate to,
-            @Size(max = 20, message = "검색어는 20자 이하입니다.") String keyword,
-            @Size(max = 20, message = "시·도는 20자 이하입니다.") String regionSido,
-            @Size(max = 20, message = "시·군·구는 20자 이하입니다.") String regionSigungu,
-            AdminOrderBy orderBy) {
-
-        public AllSearchRequest {
-            keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
-            regionSido = regionSido == null || regionSido.isBlank() ? null : regionSido;
-            regionSigungu = regionSigungu == null || regionSigungu.isBlank() ? null : regionSigungu;
-            orderBy = orderBy == null ? AdminOrderBy.CREATED_DESC : orderBy;
         }
 
         @AssertTrue(message = "시·도를 먼저 골라 주세요.")
