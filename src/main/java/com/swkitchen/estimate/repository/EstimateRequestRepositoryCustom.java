@@ -19,8 +19,6 @@ public interface EstimateRequestRepositoryCustom {
     // staffId 가 있으면 견적 요청 상태 말고는 그 직원이 맡은 견적만 읽는다
     Page<EstimateDto.AdminRow> searchAdmin(EstimateDto.AdminSearchRequest request, Long staffId, Pageable pageable);
 
-    Page<EstimateDto.AdminRow> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable);
-
     // 견적 완료 상태의 견적서가 그 옵션을 잡아 둔 수량. 한 견적에 같은 옵션 줄이 여럿이면 더한다
     List<EstimateDto.ReservationRow> findReservations(Long optionId);
 }

@@ -68,7 +68,6 @@ public class SecurityConfig {
                     .hasAuthority("PRODUCT_MANAGE")
                 .requestMatchers("/api/v1/admin/member/**").hasAuthority("MEMBER_READ")
                 .requestMatchers("/api/v1/admin/staff/**").hasAuthority("STAFF_MANAGE")
-                .requestMatchers("/api/v1/admin/estimate/all").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/estimate/*/staff").hasAuthority("ESTIMATE_ALL")
                 .requestMatchers("/api/v1/admin/estimate/**", "/api/v1/admin/estimate").hasAuthority("ESTIMATE_MANAGE")
                 .requestMatchers("/api/v1/admin/order/**", "/api/v1/admin/order", "/api/v1/admin/order-claim/**", "/api/v1/admin/order-claim")

@@ -186,7 +186,15 @@ public class EstimateService {
     // 관리자는 모든 견적을, 담당자는 견적 요청과 자기가 맡은 견적만 본다
     @Transactional(readOnly = true)
     public PageResponse<EstimateDto.AdminSummaryResponse> searchAdmin(Long staffId, EstimateDto.AdminSearchRequest request, Pageable pageable) {
-        Long assignedTo = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN ? null : staffId;
+        boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
+        if (!admin && request.staffId() != null) {
+            throw new AppException(ErrorCode.FORBIDDEN);
+        }
+
+        Long assignedTo = request.staffId();
+        if (!admin && request.status() != EstimateStatus.REQUESTED) {
+            assignedTo = staffId;
+        }
 
         return PageResponse.from(
             requestRepository.searchAdmin(request, assignedTo, pageable).map(EstimateDto.AdminSummaryResponse::from));
@@ -290,11 +298,6 @@ public class EstimateService {
             .toList();
 
         return new EstimateDto.ReservationsResponse(estimates, orderItemRepository.sumPendingCartQty(optionId));
-    }
-
-    @Transactional(readOnly = true)
-    public PageResponse<EstimateDto.AdminSummaryResponse> searchAll(EstimateDto.AllSearchRequest request, Pageable pageable) {
-        return PageResponse.from(requestRepository.searchAll(request, pageable).map(EstimateDto.AdminSummaryResponse::from));
     }
 
     /**
