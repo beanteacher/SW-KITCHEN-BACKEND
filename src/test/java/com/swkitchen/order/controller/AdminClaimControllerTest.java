@@ -58,6 +58,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -398,6 +399,85 @@ class AdminClaimControllerTest {
     }
 
     private Cookie accessToken() {
-        return new Cookie("access_token", jwtProvider.createAccessToken(staff.getId(), staff.getRole()));
+        return accessToken(staff);
+    }
+
+    private Cookie accessToken(Account account) {
+        return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"?status=REQUESTED", "/1", "/requested-count"})
+    @DisplayName("로그인하지 않으면 조회할 수 없다")
+    void anonymousRead(String path) throws Exception {
+        mvc.perform(get("/api/v1/admin/order-claim" + path)).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"?status=REQUESTED", "/1", "/requested-count"})
+    @DisplayName("고객은 관리 화면을 조회할 수 없다")
+    void customerRead(String path) throws Exception {
+        mvc.perform(get("/api/v1/admin/order-claim" + path).cookie(accessToken(kim)))
+            .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?status=NOPE"})
+    @DisplayName("신청 상태가 없거나 잘못되면 조회를 거절한다")
+    void invalidStatus(String query) throws Exception {
+        mvc.perform(get("/api/v1/admin/order-claim" + query).cookie(accessToken()))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    @DisplayName("거절 목록은 승인 건을 빼고 최근에 거절한 순으로 나온다")
+    void rejected() throws Exception {
+        SalesOrderClaim recent = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        SalesOrderClaim old = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        SalesOrderClaim approved = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        LocalDateTime at = LocalDateTime.now();
+        recent.reject(staff, "기한 경과", at);
+        old.reject(staff, "기한 경과", at.minusDays(1));
+        approved.approve(staff, at);
+        em.flush();
+
+        expectPage("REJECTED", 1, recent.getId());
+        expectPage("REJECTED", 2, old.getId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"REQUESTED", "APPROVED", "REJECTED"})
+    @DisplayName("시각이 같으면 신청은 작은 번호부터, 처리한 건은 큰 번호부터 나온다")
+    void tiedPages(String tab) throws Exception {
+        SalesOrderClaim first = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        SalesOrderClaim second = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        SalesOrderClaim other = claim(deliveredOrder(PaymentMethod.CARD), ClaimType.EXCHANGE, null, 1);
+        LocalDateTime at = LocalDateTime.now();
+        boolean requested = "REQUESTED".equals(tab);
+        if (requested) {
+            other.approve(staff, at);
+        } else if ("APPROVED".equals(tab)) {
+            first.approve(staff, at);
+            second.approve(staff, at);
+        } else {
+            first.reject(staff, "기한 경과", at);
+            second.reject(staff, "기한 경과", at);
+        }
+        em.flush();
+        jdbc.update("UPDATE sales_order_claim SET created_at = ? WHERE id IN (?, ?)", at, first.getId(), second.getId());
+
+        expectPage(tab, 1, requested ? first.getId() : second.getId());
+        expectPage(tab, 2, requested ? second.getId() : first.getId());
+    }
+
+    private void expectPage(String tab, int page, Long expected) throws Exception {
+        mvc.perform(get("/api/v1/admin/order-claim?status={tab}", tab).param("size", "1").param("page", String.valueOf(page))
+                .cookie(accessToken()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(expected.intValue())));
     }
 }

@@ -39,6 +39,15 @@ public class ProductRepositoryImpl implements ProductRepositoryCustom {
     private final JPAQueryFactory queryFactory;
 
     @Override
+    public void moveOptionWidths(List<Long> ids) {
+        // 입력 상한 20,000mm 밖으로 같은 거리만큼 옮겨 기존 치수 간 구분을 유지한다
+        queryFactory.update(productOption)
+            .set(productOption.dimensions.widthMm, productOption.dimensions.widthMm.add(20_001))
+            .where(productOption.id.in(ids))
+            .execute();
+    }
+
+    @Override
     public List<ProductDto.CategoryProductCount> countByCategory() {
         return queryFactory
             .select(Projections.constructor(ProductDto.CategoryProductCount.class, product.category.id, product.count()))

@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -151,6 +153,14 @@ class EstimateControllerTest {
             .andExpect(jsonPath("$.data.content[0].regionSigungu").value("광주시"))
             .andExpect(jsonPath("$.data.content[0].status").value("REQUESTED"))
             .andExpect(jsonPath("$.data.content[0].revisedAt").value(nullValue()));
+
+        for (int page = 1; page <= 2; page++) {
+            mvc.perform(get("/api/v1/estimate").param("size", "1").param("page", String.valueOf(page))
+                    .cookie(accessToken(kim)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.content[*].id").value(contains(kimsIds.get(page - 1).intValue())));
+        }
     }
 
     @Test
@@ -304,6 +314,41 @@ class EstimateControllerTest {
         update(id, kim)
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"QUOTED, ESTIMATE_ALREADY_ASSIGNED", "ORDERED, ESTIMATE_NOT_EDITABLE"})
+    @DisplayName("견적 완료와 주문 완료 뒤에는 고객이 요청서를 고칠 수 없다")
+    void completedRequest(String state, String code) throws Exception {
+        create(kim);
+        Long id = jdbc.queryForObject("SELECT id FROM estimate_request", Long.class);
+        Account staff = accountRepository.save(Account.create("staff01", "hash", "박담당", Role.STAFF));
+        jdbc.update("UPDATE estimate_request SET status = ?, staff_account_id = ? WHERE id = ?", state, staff.getId(), id);
+        em.clear();
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", id);
+
+        update(id, kim, body("OPERATING", "true", "null", null))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value(code));
+        em.flush();
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", id)).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("수정에 다른 고객의 첨부 키를 보내면 기존 요청서와 첨부를 보존한다")
+    void updateWithOthersFile() throws Exception {
+        request(kim, body("NEW", "null", "true", uploadedKey(kim))).andExpect(status().isCreated());
+        Long id = jdbc.queryForObject("SELECT id FROM estimate_request", Long.class);
+        em.clear();
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM estimate_request");
+        Map<String, Object> file = jdbc.queryForMap("SELECT * FROM estimate_request_file");
+
+        update(id, kim, body("OPERATING", "true", "null", uploadedKey(lee)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("FILE_NOT_FOUND"));
+        em.flush();
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request")).isEqualTo(before);
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request_file")).isEqualTo(file);
     }
 
     @Test

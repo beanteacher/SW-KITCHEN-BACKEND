@@ -62,8 +62,10 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
     @Override
     public Page<EstimateDto.AdminRow> searchAdmin(EstimateDto.AdminSearchRequest request, Long staffId, Pageable pageable) {
         BooleanExpression[] conditions = {
-            request.status() == null ? null : estimateRequest.status.eq(request.status()),
-            assignedTo(staffId),
+            request.status() == null
+                ? estimateRequest.status.ne(EstimateStatus.REQUESTED)
+                : estimateRequest.status.eq(request.status()),
+            staffId == null ? null : estimateRequest.staff.id.eq(staffId),
             request.from() == null ? null : estimateRequest.createdAt.goe(request.from().atStartOfDay()),
             request.to() == null ? null : estimateRequest.createdAt.lt(request.to().plusDays(1).atStartOfDay()),
             customerOrStoreNameMatches(request.keyword()),
@@ -99,10 +101,6 @@ public class EstimateRequestRepositoryImpl implements EstimateRequestRepositoryC
             .fetchOne();
 
         return new PageImpl<>(rows, pageable, total);
-    }
-
-    private static BooleanExpression assignedTo(Long staffId) {
-        return staffId == null ? null : estimateRequest.staff.id.eq(staffId);
     }
 
     private static BooleanExpression customerOrStoreNameMatches(String keyword) {

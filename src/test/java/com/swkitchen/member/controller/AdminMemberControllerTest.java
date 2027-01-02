@@ -2,6 +2,7 @@ package com.swkitchen.member.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -22,6 +23,8 @@ import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -152,5 +155,36 @@ class AdminMemberControllerTest {
 
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    @Test
+    @DisplayName("검색어와 맞는 회원만 최신 가입순으로 쪽을 나누고 센다")
+    void filteredPages() throws Exception {
+        accountRepository.saveAndFlush(Account.create("kitchen02", "hash", "최주방", Role.CUSTOMER));
+
+        expectPage(1, "kitchen02");
+        expectPage(2, "kitchen01");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"박담당", "staff1", "최관리", "admin01"})
+    @DisplayName("직원과 관리자의 이름이나 아이디를 검색해도 회원 목록에 나오지 않는다")
+    void excludeStaff(String keyword) throws Exception {
+        accountRepository.saveAndFlush(Account.create("admin01", "hash", "최관리", Role.ADMIN));
+
+        mvc.perform(get("/api/v1/admin/member").param("keyword", keyword).cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isEmpty())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    private void expectPage(int page, String expected) throws Exception {
+        mvc.perform(get("/api/v1/admin/member?keyword=kitchen").param("size", "1").param("page", String.valueOf(page))
+                .cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[*].userId").value(contains(expected)));
     }
 }

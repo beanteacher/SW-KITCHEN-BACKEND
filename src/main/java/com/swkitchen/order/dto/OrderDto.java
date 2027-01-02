@@ -412,6 +412,11 @@ public class OrderDto {
             keyword = keyword == null || keyword.isBlank() ? null : keyword.strip();
         }
 
+        @AssertTrue(message = "주문 기간의 시작일이 끝날보다 늦습니다.")
+        public boolean isPeriodValid() {
+            return from == null || to == null || !from.isAfter(to);
+        }
+
         @AssertTrue(message = "탭을 골라 주세요.")
         public boolean isVisibleStatus() {
             return status == null || !OrderStatus.HIDDEN.contains(status);

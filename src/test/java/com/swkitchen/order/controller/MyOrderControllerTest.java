@@ -108,13 +108,15 @@ class MyOrderControllerTest {
 
         mvc.perform(get("/api/v1/order").cookie(accessToken(kim)))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.totalElements").value(2))
             .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue(), older.getId().intValue())))
             .andExpect(jsonPath("$.data.content[0].representativeItemName").value("업소용 냉장고 45박스"))
             .andExpect(jsonPath("$.data.content[0].representativeImageUrl").value(endsWith("products/fridge.jpg")))
             .andExpect(jsonPath("$.data.content[0].itemCount").value(2))
             .andExpect(jsonPath("$.data.content[0].orderType").value("CART"))
             .andExpect(jsonPath("$.data.content[0].cancelable").value(true));
+
+        expectPage(1, newer.getId());
+        expectPage(2, older.getId());
     }
 
     @Test
@@ -192,5 +194,15 @@ class MyOrderControllerTest {
 
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    private void expectPage(int page, Long expected) throws Exception {
+        mvc.perform(get("/api/v1/order").param("size", "1").param("page", String.valueOf(page))
+                .cookie(accessToken(kim)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(expected.intValue())));
     }
 }

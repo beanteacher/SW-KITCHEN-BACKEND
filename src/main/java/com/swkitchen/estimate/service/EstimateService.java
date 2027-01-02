@@ -183,7 +183,7 @@ public class EstimateService {
         return adminResponse(estimateRequest);
     }
 
-    // 관리자는 모든 견적을, 담당자는 견적 요청과 자기가 맡은 견적만 본다
+    // 견적 요청은 REQUESTED로 조회한다. 그 외 상태에서 담당자는 자기가 맡은 견적만 본다
     @Transactional(readOnly = true)
     public PageResponse<EstimateDto.AdminSummaryResponse> searchAdmin(Long staffId, EstimateDto.AdminSearchRequest request, Pageable pageable) {
         boolean admin = accountRepository.getReferenceById(staffId).getRole() == Role.ADMIN;
@@ -590,8 +590,10 @@ public class EstimateService {
         }
         itemRepository.flush();
 
+        ItemTextComparator textOrder = new ItemTextComparator();
         List<EstimateItem> sorted = estimate.getItems().stream()
-            .sorted(Comparator.comparing(EstimateItem::getItemName).thenComparing(EstimateItem::getSpec))
+            .sorted(Comparator.comparing(EstimateItem::getItemName, textOrder)
+                .thenComparing(EstimateItem::getSpec, textOrder))
             .toList();
         for (int i = 0; i < sorted.size(); i++) {
             sorted.get(i).changeLineNo(i + 1);

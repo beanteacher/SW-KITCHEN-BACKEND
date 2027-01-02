@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -60,6 +61,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +69,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -75,6 +78,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -189,15 +193,10 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("담당자 배정 상태에서는 담당자에게 자기가 맡은 견적만, 관리자에게는 모두 담당자 이름과 함께 보인다")
+    @DisplayName("관리자는 배정된 견적을 담당자 이름과 함께 본다")
     void assignedTab() throws Exception {
-        search(x, "status=ASSIGNED")
-            .andExpect(jsonPath("$.data.totalElements").value(1))
-            .andExpect(jsonPath("$.data.content[0].id").value(xs.getId()))
-            .andExpect(jsonPath("$.data.content[0].staffName").value("박담당"));
-        search(x, "status=ASSIGNED&keyword=이식당")
-            .andExpect(jsonPath("$.data.totalElements").value(0));
         search(admin, "status=ASSIGNED")
+            .andExpect(jsonPath("$.data.content[0].staffName").value("박담당"))
             .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue(), ys.getId().intValue())));
     }
 
@@ -210,8 +209,6 @@ class AdminEstimateControllerTest {
             .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue())));
         search(x, "status=REQUESTED&regionSido=경기&regionSigungu=광주시")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
-        search(x, "status=REQUESTED&keyword=100%")
-            .andExpect(jsonPath("$.data.totalElements").value(0));
         search(x, "status=REQUESTED&regionSigungu=광주시")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors[0].message").value("시·도를 먼저 골라 주세요."));
@@ -302,8 +299,6 @@ class AdminEstimateControllerTest {
         mvc.perform(post("/api/v1/admin/estimate/{id}/assign", 999_999L).cookie(accessToken(y)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
-        assign(older, kim)
-            .andExpect(status().isForbidden());
     }
 
     @Test
@@ -336,9 +331,55 @@ class AdminEstimateControllerTest {
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
         detail(xs, x).andExpect(status().isOk());
         detail(xs, admin).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/admin/estimate/{id}", 999_999L).cookie(accessToken(x)))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"detail", "estimate", "cancel", "staff", "file"})
+    @DisplayName("없는 견적 번호는 404, 숫자가 아닌 견적 번호는 400이다")
+    void invalidEstimateId(String action) throws Exception {
+        mvc.perform(adminRequest(action, "999999").cookie(accessToken(admin)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+        mvc.perform(adminRequest(action, "abc").cookie(accessToken(admin)))
+            .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"estimate", "cancel", "assign", "staff", "file"})
+    @DisplayName("견적 처리와 첨부 열기는 비로그인 401, 고객 403이다")
+    void staffOnly(String action) throws Exception {
+        String id = (action.equals("assign") ? older : xs).getId().toString();
+        mvc.perform(adminRequest(action, id)).andExpect(status().isUnauthorized());
+        mvc.perform(adminRequest(action, id).cookie(accessToken(kim))).andExpect(status().isForbidden());
+    }
+
+    private MockHttpServletRequestBuilder adminRequest(String action, String id) {
+        String path = "/api/v1/admin/estimate/" + id;
+        return switch (action) {
+            case "detail" -> get(path);
+            case "file" -> get(path + "/file/1");
+            case "assign", "cancel" -> post(path + "/" + action);
+            case "staff" -> patch(path + "/staff").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"staffId\": %d}".formatted(y.getId()));
+            case "estimate" -> put(path + "/estimate").contentType(MediaType.APPLICATION_JSON)
+                .content(EstimateCompleteControllerTest.body(null, """
+                    [{"itemType": "CUSTOM", "itemName": "선반", "spec": "1800", "quantity": 1, "unitPrice": 150000}]
+                    """));
+            default -> throw new IllegalArgumentException(action);
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ORDERED", "CANCELED"})
+    @DisplayName("주문 완료나 취소 뒤에는 관리자가 담당자를 바꿀 수 없다")
+    void closedStaffChange(String state) throws Exception {
+        jdbc.update("UPDATE estimate_request SET status = ? WHERE id = ?", state, xs.getId());
+        em.clear();
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", xs.getId());
+        changeStaff(xs, admin, y.getId()).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        em.flush();
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", xs.getId())).isEqualTo(before);
     }
 
     @Test
@@ -461,15 +502,27 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("상태를 생략하면 관리자는 견적 요청을 제외하고 배정 전에 취소된 견적도 본다")
+    void adminSearchWithoutStatus() throws Exception {
+        cancel(older, y).andExpect(status().isOk());
+
+        search(admin, "")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(
+                older.getId().intValue(), xs.getId().intValue(), ys.getId().intValue())));
+        search(y, "")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
+    }
+
+    @Test
     @DisplayName("관리자는 견적을 상태·담당자·요청 기간·지역으로 거른다. 기본은 최신 요청순이다")
     void adminEstimateSearch() throws Exception {
-        // 취소 기능으로는 X 가 맡은 견적만 취소할 수 있어 Y 의 견적 상태는 직접 바꾼다
         jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", ys.getId());
 
         search(admin, "")
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[*].id").value(contains(
-                newer.getId().intValue(), older.getId().intValue(), xs.getId().intValue(), ys.getId().intValue())));
+                xs.getId().intValue(), ys.getId().intValue())));
         search(admin, "staffId=" + y.getId())
             .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
         search(admin, "status=CANCELED&staffId=" + y.getId())
@@ -480,12 +533,25 @@ class AdminEstimateControllerTest {
         search(admin, "status=REQUESTED&from=2026-11-17&to=2026-11-18")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
         search(admin, "from=2026-11-17&to=2026-11-18")
-            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue(), xs.getId().intValue())));
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(admin, "regionSido=경기&regionSigungu=광주시&keyword=한끼")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(admin, "from=2026-11-19&to=2026-11-18")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    @DisplayName("서울과 부산에 중구가 있으면 서울 중구 조회에는 서울 견적만, 부산 조회에는 부산 견적만 나온다")
+    void distinguishSameDistrictBySido() throws Exception {
+        String sql = "UPDATE estimate_request SET region_sido = ?, region_sigungu = '중구' WHERE id = ?";
+        jdbc.update(sql, "서울", xs.getId());
+        jdbc.update(sql, "부산", ys.getId());
+
+        search(admin, "regionSido=서울&regionSigungu=중구")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
+        search(admin, "regionSido=부산")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
     }
 
     @Test
@@ -530,11 +596,8 @@ class AdminEstimateControllerTest {
     }
 
     @Test
-    @DisplayName("담당자는 상태 없이 자기 견적만 보고 요청일로 거를 수 있다")
+    @DisplayName("담당자는 상태 없이 요청일로 자기 견적을 거를 수 있다")
     void staffSearch() throws Exception {
-        search(x, "")
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(x, "from=2026-11-17&to=2026-11-17")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(x, "from=2026-11-18")
@@ -565,6 +628,139 @@ class AdminEstimateControllerTest {
             .contains(tuple("staff01", "/api/v1/admin/estimate"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"staffId=999999", "staffId={customer}", "status=REQUESTED&staffId={staff}", "keyword=없는가게"})
+    @DisplayName("관리자 조회 조건에 맞는 견적이 없으면 빈 목록과 전체 0건을 돌려준다")
+    void emptyAdminSearch(String query) throws Exception {
+        expectEmptySearch(admin, query.replace("{customer}", kim.getId().toString()).replace("{staff}", x.getId().toString()));
+    }
+
+    private void expectEmptySearch(Account account, String query) throws Exception {
+        search(account, query)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isArray())
+            .andExpect(jsonPath("$.data.content").isEmpty())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ASSIGNED", "QUOTED", "ORDERED", "CANCELED"})
+    @DisplayName("상태를 지정하거나 생략해도 담당자가 맡은 견적만 목록과 전체 건수에 들어간다")
+    void staffVisibility(String state) throws Exception {
+        jdbc.update("UPDATE estimate_request SET status = ? WHERE id IN (?, ?)", state, xs.getId(), ys.getId());
+        if ("CANCELED".equals(state)) {
+            cancel(older, y).andExpect(status().isOk());
+        }
+
+        expectOwnEstimate("status=" + state);
+        expectOwnEstimate("");
+    }
+
+    private void expectOwnEstimate(String query) throws Exception {
+        search(x, query)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].staffName").value("박담당"))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())))
+            .andExpect(jsonPath("$.data.totalElements").value(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"이식당", "별빛분식"})
+    @DisplayName("다른 담당자의 고객 이름이나 가게 이름으로 찾아도 견적이 보이지 않는다")
+    void otherStaffKeyword(String keyword) throws Exception {
+        jdbc.update("UPDATE estimate_request SET store_name = ? WHERE id = ?", "별빛분식", ys.getId());
+        expectEmptySearch(x, "status=ASSIGNED&keyword=" + keyword);
+    }
+
+    @Test
+    @DisplayName("요청일은 시작일 자정부터 종료일 마지막 초까지 포함하고 다음 날 자정은 제외한다")
+    void requestDay() throws Exception {
+        cancel(older, y).andExpect(status().isOk());
+        cancel(newer, y).andExpect(status().isOk());
+        createdAt(newer, "2026-11-16 23:59:59");
+        createdAt(xs, "2026-11-17 00:00:00");
+        createdAt(ys, "2026-11-17 23:59:59");
+        createdAt(older, "2026-11-18 00:00:00");
+
+        search(admin, "from=2026-11-17&to=2026-11-17")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue(), xs.getId().intValue())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "_"})
+    @DisplayName("검색어의 퍼센트와 밑줄은 가게 이름에 있는 문자 그대로 찾는다")
+    void literalKeyword(String symbol) throws Exception {
+        jdbc.update("UPDATE estimate_request SET store_name = ? WHERE id = ?", "한" + symbol + "끼", older.getId());
+        jdbc.update("UPDATE estimate_request SET store_name = ? WHERE id = ?", "한X끼", newer.getId());
+
+        search(x, "status=REQUESTED&keyword=한" + symbol + "끼")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CREATED_ASC", "CREATED_DESC"})
+    @DisplayName("요청 시각이 같으면 번호순으로 페이지를 나누고 조건에 맞는 전체 건수와 쪽수를 준다")
+    void tiedPages(String orderBy) throws Exception {
+        createdAt(newer, "2026-11-18 10:00:00");
+        boolean lowerIdFirst = "CREATED_ASC".equals(orderBy);
+        expectPage(orderBy, 1, lowerIdFirst ? older : newer);
+        expectPage(orderBy, 2, lowerIdFirst ? newer : older);
+    }
+
+    private void expectPage(String orderBy, int page, EstimateRequest expected) throws Exception {
+        search(admin, "status=REQUESTED&size=1&page=" + page + "&orderBy=" + orderBy)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(expected.getId().intValue())))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2));
+    }
+
+    @Test
+    @DisplayName("마지막 쪽을 넘겨도 전체 건수를 유지하고 빈 목록을 준다")
+    void pastLastPage() throws Exception {
+        search(admin, "status=REQUESTED&size=1&page=3")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isEmpty())
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2));
+    }
+
+    @Test
+    @DisplayName("페이지 크기는 최대 100건이다")
+    void pageSizeLimit() throws Exception {
+        search(admin, "size=1000")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.size").value(100));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"QUOTED_ASC", "QUOTED_DESC"})
+    @DisplayName("견적일이 없는 견적은 정렬 방향과 관계없이 마지막에 온다")
+    void missingQuoteDateLast(String orderBy) throws Exception {
+        quote(xs, LocalDateTime.of(2026, 11, 20, 9, 0));
+
+        search(admin, "orderBy=" + orderBy)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue(), ys.getId().intValue())));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/admin/estimate", "/api/v1/admin/estimate/requested-count"})
+    @DisplayName("로그인하지 않으면 견적 목록과 요청 건수 조회는 401이다")
+    void unauthenticated(String path) throws Exception {
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("고객의 견적 요청 건수 조회는 403이다")
+    void requestedCountForbidden() throws Exception {
+        mvc.perform(get("/api/v1/admin/estimate/requested-count").cookie(accessToken(kim)))
+            .andExpect(status().isForbidden());
+    }
+
     @Test
     @DisplayName("검색어·시·도·시·군·구 20자와 같은 날 기간은 받는다")
     void searchBoundary() throws Exception {
@@ -585,6 +781,12 @@ class AdminEstimateControllerTest {
     static Stream<Arguments> estimateCases() {
         String long21 = "가".repeat(21);
         return Stream.of(
+            Arguments.of("status", "status=PAID", "값이 올바르지 않습니다."),
+            Arguments.of("staffId", "staffId=abc", "값이 올바르지 않습니다."),
+            Arguments.of("from", "from=2026-13-01", "값이 올바르지 않습니다."),
+            Arguments.of("from", "from=어제", "값이 올바르지 않습니다."),
+            Arguments.of("to", "to=2026-02-31", "값이 올바르지 않습니다."),
+            Arguments.of("orderBy", "orderBy=PRICE", "값이 올바르지 않습니다."),
             Arguments.of("keyword", "keyword=" + long21, "검색어는 20자 이하입니다."),
             Arguments.of("regionSido", "regionSido=" + long21, "시·도는 20자 이하입니다."),
             Arguments.of("regionSigungu", "regionSido=경기&regionSigungu=" + long21, "시·군·구는 20자 이하입니다."),
