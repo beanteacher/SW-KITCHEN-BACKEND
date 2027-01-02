@@ -461,15 +461,27 @@ class AdminEstimateControllerTest {
     }
 
     @Test
+    @DisplayName("상태를 생략하면 관리자는 견적 요청을 제외하고 배정 전에 취소된 견적도 본다")
+    void adminSearchWithoutStatus() throws Exception {
+        cancel(older, y).andExpect(status().isOk());
+
+        search(admin, "")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(
+                older.getId().intValue(), xs.getId().intValue(), ys.getId().intValue())));
+        search(y, "")
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
+    }
+
+    @Test
     @DisplayName("관리자는 견적을 상태·담당자·요청 기간·지역으로 거른다. 기본은 최신 요청순이다")
     void adminEstimateSearch() throws Exception {
-        // 취소 기능으로는 X 가 맡은 견적만 취소할 수 있어 Y 의 견적 상태는 직접 바꾼다
         jdbc.update("UPDATE estimate_request SET status = 'CANCELED' WHERE id = ?", ys.getId());
 
         search(admin, "")
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.content[*].id").value(contains(
-                newer.getId().intValue(), older.getId().intValue(), xs.getId().intValue(), ys.getId().intValue())));
+                xs.getId().intValue(), ys.getId().intValue())));
         search(admin, "staffId=" + y.getId())
             .andExpect(jsonPath("$.data.content[*].id").value(contains(ys.getId().intValue())));
         search(admin, "status=CANCELED&staffId=" + y.getId())
@@ -480,7 +492,7 @@ class AdminEstimateControllerTest {
         search(admin, "status=REQUESTED&from=2026-11-17&to=2026-11-18")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
         search(admin, "from=2026-11-17&to=2026-11-18")
-            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue(), xs.getId().intValue())));
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(admin, "regionSido=경기&regionSigungu=광주시&keyword=한끼")
             .andExpect(jsonPath("$.data.content[*].id").value(contains(xs.getId().intValue())));
         search(admin, "from=2026-11-19&to=2026-11-18")
