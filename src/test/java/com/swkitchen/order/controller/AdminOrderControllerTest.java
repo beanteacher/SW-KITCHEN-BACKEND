@@ -58,6 +58,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -158,8 +159,6 @@ class AdminOrderControllerTest {
             .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
         mvc.perform(get("/api/v1/admin/order?status=PAID&keyword={keyword}", "받").cookie(accessToken(staff)))
             .andExpect(jsonPath("$.data.content[*].id").value(contains(newer.getId().intValue())));
-        search("status=PAID&from=2026-12-01&to=2026-12-01")
-            .andExpect(jsonPath("$.data.content[*].id").value(contains(older.getId().intValue())));
         search("status=PAYMENT_PENDING")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
@@ -345,6 +344,10 @@ class AdminOrderControllerTest {
         mvc.perform(get("/api/v1/admin/order/refund/pending-count").cookie(accessToken(staff)))
             .andExpect(jsonPath("$.data.count").value(2));
 
+        jdbc.update("UPDATE sales_order_refund SET created_at = ? WHERE id IN (?, ?)",
+            LocalDateTime.now(), first.getId(), second.getId());
+        expectPages("/refund", first.getId(), second.getId());
+
         completeRefunds(first.getId(), card.getId())
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.completed").value(1))
@@ -411,6 +414,10 @@ class AdminOrderControllerTest {
 
     static Stream<Arguments> searchCases() {
         return Stream.of(
+            Arguments.of("status=NOPE", "status", "값이 올바르지 않습니다."),
+            Arguments.of("status=PAID&from=2026-02-31", "from", "값이 올바르지 않습니다."),
+            Arguments.of("status=PAID&to=어제", "to", "값이 올바르지 않습니다."),
+            Arguments.of("status=PAID&from=2026-12-02&to=2026-12-01", "periodValid", "주문 기간의 시작일이 끝날보다 늦습니다."),
             Arguments.of("keyword=a", "status", "탭을 골라 주세요."),
             Arguments.of("status=PAYMENT_PENDING", "visibleStatus", "탭을 골라 주세요."),
             Arguments.of("status=PAID&keyword=" + "1".repeat(21), "keyword", "검색어는 20자 이하입니다."));
@@ -495,5 +502,97 @@ class AdminOrderControllerTest {
 
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"?status=PAID", "/1", "/paid-count", "/refund", "/refund/pending-count"})
+    @DisplayName("로그인하지 않으면 조회할 수 없다")
+    void anonymousRead(String path) throws Exception {
+        mvc.perform(get("/api/v1/admin/order" + path)).andExpect(status().isUnauthorized());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/1", "/paid-count", "/refund", "/refund/pending-count"})
+    @DisplayName("고객은 관리 화면을 조회할 수 없다")
+    void customerRead(String path) throws Exception {
+        mvc.perform(get("/api/v1/admin/order" + path).cookie(accessToken(kim)))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("주문일은 시작일 자정부터 종료일 마지막 초까지 포함한다")
+    void orderDay() throws Exception {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 1, 0, 0);
+        paidOrder("전날", "받음", start.minusSeconds(1));
+        SalesOrder first = paidOrder("시작", "받음", start);
+        SalesOrder last = paidOrder("마지막", "받음", start.plusDays(1).minusSeconds(1));
+        paidOrder("다음날", "받음", start.plusDays(1));
+
+        search("status=PAID&from=2026-12-01&to=2026-12-01")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(last.getId().intValue(), first.getId().intValue())))
+            .andExpect(jsonPath("$.data.totalElements").value(2));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"이름", "주문 번호", "번호 일부"})
+    @DisplayName("다른 상태의 주문이나 번호 일부만 맞는 주문은 검색 결과와 건수에서 빠진다")
+    void excludedKeyword(String kind) throws Exception {
+        SalesOrder order = paidOrder("김주방", "받음", LocalDateTime.now());
+        String keyword = order.getOrderNo();
+        if ("번호 일부".equals(kind)) {
+            keyword = keyword.substring(0, 8);
+        } else {
+            order.ready(DeliveryMethod.DIRECT);
+            em.flush();
+            if ("이름".equals(kind)) {
+                keyword = order.getOrdererName();
+            }
+        }
+
+        mvc.perform(get("/api/v1/admin/order?status=PAID").param("keyword", keyword).cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").isEmpty())
+            .andExpect(jsonPath("$.data.totalElements").value(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "_"})
+    @DisplayName("이름에 검색 기호가 그대로 들어간 주문만 찾는다")
+    void literalKeyword(String keyword) throws Exception {
+        SalesOrder match = paidOrder("김" + keyword + "방", "받음", LocalDateTime.now());
+        paidOrder("김주방", "받음", LocalDateTime.now());
+
+        mvc.perform(get("/api/v1/admin/order?status=PAID").param("keyword", keyword).cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(match.getId().intValue())))
+            .andExpect(jsonPath("$.data.totalElements").value(1));
+    }
+
+    @Test
+    @DisplayName("같은 시각에 주문하면 번호가 큰 주문부터 한 쪽에 하나씩 나온다")
+    void tiedPages() throws Exception {
+        LocalDateTime at = LocalDateTime.of(2026, 12, 1, 10, 0);
+        SalesOrder first = paidOrder("김주방", "받음", at);
+        SalesOrder second = paidOrder("이식당", "받음", at);
+        paidOrder("최가게", "받음", at).ready(DeliveryMethod.DIRECT);
+        em.flush();
+
+        expectPages("?status=PAID", second.getId(), first.getId());
+    }
+
+    private void expectPages(String path, Long first, Long second) throws Exception {
+        for (int page = 1; page <= 3; page++) {
+            ResultActions result = mvc.perform(get("/api/v1/admin/order" + path)
+                    .param("size", "1").param("page", String.valueOf(page)).cookie(accessToken(staff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2))
+                .andExpect(jsonPath("$.data.totalPages").value(2));
+            if (page == 3) {
+                result.andExpect(jsonPath("$.data.content").isEmpty());
+            } else {
+                result.andExpect(jsonPath("$.data.content[*].id").value(contains((page == 1 ? first : second).intValue())));
+            }
+        }
     }
 }
