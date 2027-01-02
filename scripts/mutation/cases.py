@@ -480,4 +480,25 @@ CASES = [
         ),
         ('*AdminInquiryControllerTest',),
     ),
+    Mutation(
+        '견적', '품명과 규격의 숫자를 글자로 비교함',
+        'estimate/service/ItemTextComparator.java',
+        'Integer.compare(a.length(), b.length())',
+        'a.compareTo(b)',
+        ('*ItemTextComparatorTest', '*EstimateCompleteControllerTest'),
+    ),
+    Mutation(
+        '제품', '기존 옵션의 치수를 비켜 두지 않음',
+        'product/service/ProductService.java',
+        'productRepository.moveOptionWidths(movingIds);',
+        '',
+        ('*AdminProductControllerTest',),
+    ),
+    Mutation(
+        '제품', '번호를 읽기 전에 접두어 행을 만들지 않음',
+        'product/service/ProductService.java',
+        'productCodeSequenceRepository.ensurePrefix(prefix);',
+        '',
+        ('*ProductCodeConcurrencyTest',),
+    ),
 ]
