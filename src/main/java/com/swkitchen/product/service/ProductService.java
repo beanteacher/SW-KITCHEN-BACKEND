@@ -452,9 +452,10 @@ public class ProductService {
     /** 대분류 약어 + 중분류 약어(예: RFUR) 마다 번호를 이어 붙인다. 예: RFUR-00124 */
     private String issueCodePrefix(Category middle) {
         String prefix = middle.getParent().getAbbr() + middle.getAbbr();
-        // ponytail: 처음 쓰는 접두어로 두 명이 동시에 등록하면 한쪽이 기본 키 겹침으로 500 이 난다. 자주 생기면 분류를 만들 때 행을 같이 만든다
+        // 없는 행을 먼저 잠그면 동시 등록 때 간격 잠금으로 교착할 수 있다
+        productCodeSequenceRepository.ensurePrefix(prefix);
         ProductCodeSequence sequence = productCodeSequenceRepository.findByPrefix(prefix)
-            .orElseGet(() -> productCodeSequenceRepository.save(ProductCodeSequence.create(prefix)));
+            .orElseThrow();
         return sequence.issue();
     }
 
