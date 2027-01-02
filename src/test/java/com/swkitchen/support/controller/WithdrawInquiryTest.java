@@ -1,6 +1,7 @@
 package com.swkitchen.support.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +29,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -213,5 +216,34 @@ class WithdrawInquiryTest {
 
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/1"})
+    @DisplayName("로그인하지 않으면 조회할 수 없다")
+    void anonymousRead(String path) throws Exception {
+        mvc.perform(get("/api/v1/admin/dispute-record" + path)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("탈퇴할 때 함께 보관한 분쟁 기록을 큰 번호부터 한 쪽에 하나씩 조회한다")
+    void disputePages() throws Exception {
+        save(kim, InquiryKind.AS, "온도 문의", "내용", null, 2);
+        save(kim, InquiryKind.AS, "수리 문의", "내용", null, 1);
+        withdraw().andExpect(status().isOk());
+        List<Long> ids = jdbc.queryForList("SELECT id FROM support_dispute_record ORDER BY id DESC", Long.class);
+
+        expectPage(1, ids.get(0));
+        expectPage(2, ids.get(1));
+    }
+
+    private void expectPage(int page, Long expected) throws Exception {
+        mvc.perform(get("/api/v1/admin/dispute-record").param("size", "1").param("page", String.valueOf(page))
+                .cookie(accessToken(admin)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(expected.intValue())));
     }
 }

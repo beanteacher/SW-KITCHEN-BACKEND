@@ -50,6 +50,7 @@ import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -58,7 +59,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -226,6 +229,111 @@ class EstimateCompleteControllerTest {
             .andExpect(status().isOk());
     }
 
+    @ParameterizedTest
+    @CsvSource({"0, 3", "1, 2"})
+    @DisplayName("다시 완료할 때 내 견적이 잡은 수량은 쓸 수 있고 다른 견적의 수량은 쓸 수 없다")
+    void availableOnRevision(int otherQty, int available) throws Exception {
+        if (otherQty > 0) {
+            EstimateRequest other = requestRepository.saveAndFlush(
+                EstimateRequest.create(accountRepository.getReferenceById(kim.getId()), sheet()));
+            em.clear();
+            mvc.perform(post("/api/v1/admin/estimate/{id}/assign", other.getId()).cookie(accessToken(x)))
+                .andExpect(status().isOk());
+            complete(other, x, body(null, tableItems(otherQty))).andExpect(status().isOk());
+        }
+        String first = complete(x, null, tableItems(available)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        Integer id = JsonPath.read(first, "$.data.estimate.items[0].id");
+        String quoted = JsonPath.read(first, "$.data.estimate.quotedAt");
+        String kept = """
+            [{"id": %d, "quantity": %d}]
+            """;
+        String second = complete(x, quoted, kept.formatted(id, available)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertThat(reservedQty(workTable)).isEqualTo(3);
+        String revised = JsonPath.read(second, "$.data.estimate.revisedAt");
+        complete(x, revised, kept.formatted(id, available + 1))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_STOCK_SHORT"))
+            .andExpect(jsonPath("$.errors[0].message").value("남은 수량 " + available));
+        assertThat(reservedQty(workTable)).isEqualTo(3);
+    }
+
+    private String tableItems(int quantity) {
+        return """
+            [{"productOptionId": %d, "quantity": %d}]
+            """.formatted(workTable.getId(), quantity);
+    }
+
+    @Test
+    @DisplayName("같은 품목을 두 번 보내면 뒤 칸을 알리고 견적서와 잡아 둔 수량을 유지한다")
+    void repeatedItem() throws Exception {
+        String first = complete(x, null, tableItems(2)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        Integer id = JsonPath.read(first, "$.data.estimate.items[0].id");
+        String quoted = JsonPath.read(first, "$.data.estimate.quotedAt");
+        Map<String, Object> estimate = jdbc.queryForMap("SELECT * FROM estimate");
+        Map<String, Object> item = jdbc.queryForMap("SELECT * FROM estimate_item");
+
+        complete(x, quoted, """
+            [{"id": %d, "quantity": 1}, {"id": %d, "quantity": 2}]
+            """.formatted(id, id))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_ITEM_NOT_IN_ESTIMATE"))
+            .andExpect(jsonPath("$.errors[0].field").value("items[1].id"));
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate")).isEqualTo(estimate);
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_item")).isEqualTo(item);
+        assertThat(reservedQty(workTable)).isEqualTo(2);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"완료", "취소"})
+    @DisplayName("주문 완료 뒤에는 담당자가 다시 완료하거나 취소해도 요청서와 견적서가 바뀌지 않는다")
+    void orderedEstimate(String action) throws Exception {
+        String first = complete(x, null, tableItems(2)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        String quoted = JsonPath.read(first, "$.data.estimate.quotedAt");
+        jdbc.update("UPDATE estimate_request SET status = 'ORDERED' WHERE id = ?", request.getId());
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM estimate_request");
+        Map<String, Object> estimate = jdbc.queryForMap("SELECT * FROM estimate");
+        Map<String, Object> item = jdbc.queryForMap("SELECT * FROM estimate_item");
+
+        ResultActions result = action.equals("완료") ? complete(x, quoted, tableItems(1))
+            : mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)));
+        result.andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        em.flush();
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request")).isEqualTo(before);
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate")).isEqualTo(estimate);
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_item")).isEqualTo(item);
+        assertThat(reservedQty(workTable)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("작업대를 빼고 주문제작품을 고치면 작업대 재고가 풀리고 같은 품목 번호로 금액을 다시 계산한다")
+    void reviseCustomItem() throws Exception {
+        String first = complete(x, null, """
+            [{"productOptionId": %d, "quantity": 2},
+             {"itemType": "CUSTOM", "itemName": "맞춤 싱크대", "spec": "2400", "quantity": 2, "unitPrice": 100000}]
+            """.formatted(workTable.getId())).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertThat(reservedQty(workTable)).isEqualTo(2);
+        Integer id = JsonPath.read(first, "$.data.estimate.items[0].id");
+        String quoted = JsonPath.read(first, "$.data.estimate.quotedAt");
+
+        complete(x, quoted, """
+            [{"id": %d, "itemType": "CUSTOM", "itemName": "맞춤 선반", "spec": "1800", "quantity": 2, "unitPrice": 150000}]
+            """.formatted(id))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.estimate.items.length()").value(1))
+            .andExpect(jsonPath("$.data.estimate.items[0].id").value(id))
+            .andExpect(jsonPath("$.data.estimate.items[0].itemName").value("맞춤 선반"))
+            .andExpect(jsonPath("$.data.estimate.items[0].spec").value("1800"))
+            .andExpect(jsonPath("$.data.estimate.items[0].unitPrice").value(150000))
+            .andExpect(jsonPath("$.data.estimate.totalAmount").value(300000));
+        assertThat(reservedQty(workTable)).isZero();
+    }
+
     @Test
     @DisplayName("화면을 연 뒤 다른 사람이 먼저 완료했으면 409 ESTIMATE_MODIFIED 이고 덮어쓰지 않는다")
     void modified() throws Exception {
@@ -240,9 +348,11 @@ class EstimateCompleteControllerTest {
         assertThat(reservedQty(workTable)).isEqualTo(1);
     }
 
-    @Test
-    @DisplayName("재고품 수량이 모자라면 409 ESTIMATE_STOCK_SHORT 와 남은 수량을 주고 아무것도 저장하지 않는다")
-    void stockShort() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"STOCK", "USED"})
+    @DisplayName("재고품과 중고품 수량이 모자라면 남은 수량을 알리고 아무것도 저장하지 않는다")
+    void stockShort(String type) throws Exception {
+        jdbc.update("UPDATE product SET sales_type = ? WHERE id = ?", type, workTable.getProduct().getId());
         complete(x, null, """
             [ { "productOptionId": %d, "quantity": 2 },
               { "productOptionId": %d, "quantity": 2 } ]
@@ -308,11 +418,16 @@ class EstimateCompleteControllerTest {
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
     }
 
-    @Test
-    @DisplayName("담당자가 견적 완료 뒤 취소해도 잡아 둔 수량이 돌아온다")
-    void cancelByStaffReleases() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"STOCK", "USED"})
+    @DisplayName("재고품과 중고품은 완료하면 잡아 두고 직원이 취소하면 돌려준다")
+    void cancelByStaffReleases(String type) throws Exception {
+        jdbc.update("UPDATE product SET sales_type = ? WHERE id = ?", type, workTable.getProduct().getId());
+        em.clear();
         complete(x, null, "[ { \"productOptionId\": %d, \"quantity\": 3 } ]".formatted(workTable.getId()))
             .andExpect(status().isOk());
+
+        assertThat(reservedQty(workTable)).isEqualTo(3);
 
         mvc.perform(post("/api/v1/admin/estimate/{id}/cancel", request.getId()).cookie(accessToken(x)))
             .andExpect(status().isOk())
@@ -493,9 +608,13 @@ class EstimateCompleteControllerTest {
     }
 
     private ResultActions complete(Account account, String body) throws Exception {
+        return complete(request, account, body);
+    }
+
+    private ResultActions complete(EstimateRequest target, Account account, String body) throws Exception {
         em.flush();
         em.clear();
-        ResultActions result = mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", request.getId())
+        ResultActions result = mvc.perform(put("/api/v1/admin/estimate/{id}/estimate", target.getId())
             .contentType(MediaType.APPLICATION_JSON)
             .content(body)
             .cookie(accessToken(account)));
@@ -508,7 +627,7 @@ class EstimateCompleteControllerTest {
         return jdbc.queryForObject("SELECT reserved_qty FROM product_option WHERE id = ?", Integer.class, option.getId());
     }
 
-    private static String body(String basedOn, String items) {
+    static String body(String basedOn, String items) {
         String based = basedOn == null ? "null" : "\"" + basedOn + "\"";
         return """
             {

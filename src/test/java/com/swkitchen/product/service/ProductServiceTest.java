@@ -20,6 +20,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -175,6 +177,70 @@ class ProductServiceTest {
         assertThat(count("option_image")).isEqualTo(3);
     }
 
+    @ParameterizedTest
+    @CsvSource({"OPTION_SIZE_DUPLICATE, options[1].widthMm", "SPEC_NAME_DUPLICATE, specs[1].name"})
+    @DisplayName("등록 시 중복된 치수나 사양은 뒤 칸에 표시하고 제품과 상품 코드 번호를 저장하지 않는다")
+    void duplicateOnCreate(ErrorCode code, String field) {
+        ProductDto.OptionRequest first = option(1200, DiscountType.NONE, null, null, List.of());
+        ProductDto.SpecRequest spec = new ProductDto.SpecRequest("소비전력", "1300W");
+        boolean size = code == ErrorCode.OPTION_SIZE_DUPLICATE;
+        ProductDto.SaveRequest input = new ProductDto.SaveRequest(fridge.getId(), "냉장고", SalesType.NEW,
+            "우성", "국산", null, List.of(),
+            size ? List.of(spec) : List.of(spec, new ProductDto.SpecRequest(" 소비전력 ", "900W")),
+            List.of(KEY1), List.of(), size ? List.of(first, first) : List.of(first));
+        Map<String, Integer> before = counts();
+
+        assertThatThrownBy(() -> productService.create(input))
+            .isInstanceOfSatisfying(AppException.class, e -> {
+                assertThat(e.getErrorCode()).isEqualTo(code);
+                assertThat(e.getErrors()).extracting(ErrorResponse.FieldError::field).containsExactly(field);
+            });
+        assertThat(counts()).isEqualTo(before);
+        assertThat(count("product_code_sequence")).isZero();
+    }
+
+    @Test
+    @DisplayName("치수가 달라도 같은 옵션 번호를 두 번 보내면 변경하지 않는다")
+    void repeatedOption() {
+        ProductDto.AdminResponse created = productService.create(request(SalesType.STOCK,
+            List.of(option(1200, DiscountType.NONE, null, 5, List.of()))));
+        ProductDto.AdminOptionResponse first = created.options().get(0);
+        assertThat(updateError(created.id(), request(SalesType.STOCK, List.of(
+            existing(first, 1300, 2, List.of()), existing(first, 1400, 3, List.of())))))
+            .isEqualTo(ErrorCode.OPTION_NOT_IN_PRODUCT);
+        assertThat(productService.getAdmin(created.id())).isEqualTo(created);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"USED, NEW", "USED, STOCK", "NEW, USED", "STOCK, USED"})
+    @DisplayName("중고품으로 바꾸거나 중고품을 다른 구분으로 바꾸면 판매 구분과 재고가 유지된다")
+    void usedSalesType(SalesType from, SalesType to) {
+        Integer stock = from == SalesType.NEW ? null : 5;
+        ProductDto.AdminResponse created = productService.create(request(from,
+            List.of(option(1200, DiscountType.NONE, null, stock, List.of()))));
+        assertThat(updateError(created.id(), request(to, List.of(
+            existing(created.options().get(0), 1200, to == SalesType.NEW ? null : 2, List.of())))))
+            .isEqualTo(ErrorCode.SALES_TYPE_CHANGE_NOT_ALLOWED);
+        ProductDto.AdminResponse saved = productService.getAdmin(created.id());
+        assertThat(saved.salesType()).isEqualTo(from);
+        assertThat(saved.options().get(0).stockQty()).isEqualTo(stock);
+    }
+
+    @Test
+    @DisplayName("98번까지 썼으면 두 개 추가는 실패하고 하나만 추가하면 99번을 받는다")
+    void lastAvailableOption() {
+        ProductDto.AdminResponse created = productService.create(request(SalesType.NEW,
+            List.of(option(1200, DiscountType.NONE, null, null, List.of()))));
+        jdbc.update("UPDATE product SET last_option_no = 98 WHERE id = ?", created.id());
+        ProductDto.OptionRequest kept = existing(created.options().get(0), 1200, null, List.of());
+        ProductDto.OptionRequest added = option(1500, DiscountType.NONE, null, null, List.of());
+
+        assertThat(updateError(created.id(), request(SalesType.NEW, List.of(kept, added,
+            option(1600, DiscountType.NONE, null, null, List.of()))))).isEqualTo(ErrorCode.OPTION_LIMIT_EXCEEDED);
+        assertThat(productService.update(created.id(), request(SalesType.NEW, List.of(kept, added)))
+            .options().get(1).productCode()).isEqualTo("RFUR-00001-99");
+    }
+
     @Test
     @DisplayName("수정: 지운 번호까지 99번을 넘으면 새 옵션을 만들 수 없다")
     void optionLimit() {
@@ -224,40 +290,39 @@ class ProductServiceTest {
             option(1200, DiscountType.NONE, null, 5, List.of()),
             option(1500, DiscountType.NONE, null, 5, List.of()))));
         ProductDto.AdminOptionResponse reserved = created.options().get(0);
-        ProductDto.AdminOptionResponse free = created.options().get(1);
+        ProductDto.AdminOptionResponse second = created.options().get(1);
         jdbc.update("UPDATE product_option SET reserved_qty = 2 WHERE id = ?", reserved.id());
 
-        assertThat(updateError(created.id(), request(SalesType.STOCK, List.of(existing(free, 1500, 5, List.of())))))
+        assertThat(updateError(created.id(), request(SalesType.STOCK, List.of(existing(second, 1500, 5, List.of())))))
             .isEqualTo(ErrorCode.OPTION_IN_USE);
+        jdbc.update("UPDATE product_option SET reserved_qty = 3 WHERE id = ?", second.id());
         assertThatThrownBy(() -> productService.update(created.id(), request(SalesType.STOCK, List.of(
                 existing(reserved, 1200, 1, List.of()),
-                existing(free, 1500, 5, List.of())))))
+                existing(second, 1500, 2, List.of())))))
             .isInstanceOfSatisfying(AppException.class, e -> {
                 assertThat(e.getErrorCode()).isEqualTo(ErrorCode.STOCK_BELOW_RESERVED);
                 assertThat(e.getErrors())
                     .extracting(ErrorResponse.FieldError::field, ErrorResponse.FieldError::message)
-                    .containsExactly(tuple("options[0].stockQty", "잡아 둔 수량 2"));
+                    .containsExactly(tuple("options[0].stockQty", "잡아 둔 수량 2"),
+                        tuple("options[1].stockQty", "잡아 둔 수량 3"));
             });
         assertThat(updateError(created.id(), request(SalesType.NEW, List.of(
             existing(reserved, 1200, null, List.of()),
-            existing(free, 1500, null, List.of())))))
+            existing(second, 1500, null, List.of())))))
             .isEqualTo(ErrorCode.SALES_TYPE_CHANGE_NOT_ALLOWED);
 
         // 잡아 둔 수량까지는 줄일 수 있다
         productService.update(created.id(), request(SalesType.STOCK, List.of(
             existing(reserved, 1200, 2, List.of()),
-            existing(free, 1500, 5, List.of()))));
+            existing(second, 1500, 5, List.of()))));
     }
 
     @Test
-    @DisplayName("수정: 신제품↔재고품만 바꿀 수 있고, 신제품으로 바꾸면 재고를 비운다. 중고품은 오가지 않는다")
+    @DisplayName("수정: 신제품↔재고품만 바꿀 수 있고, 신제품으로 바꾸면 재고를 비운다")
     void salesTypeChange() {
         ProductDto.AdminResponse created = productService.create(
             request(SalesType.STOCK, List.of(option(1200, DiscountType.NONE, null, 5, List.of()))));
         ProductDto.AdminOptionResponse option = created.options().get(0);
-
-        assertThat(updateError(created.id(), request(SalesType.USED, List.of(existing(option, 1200, 5, List.of())))))
-            .isEqualTo(ErrorCode.SALES_TYPE_CHANGE_NOT_ALLOWED);
 
         ProductDto.AdminResponse toNew = productService.update(created.id(),
             request(SalesType.NEW, List.of(existing(option, 1200, 5, List.of()))));

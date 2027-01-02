@@ -1,6 +1,7 @@
 package com.swkitchen.support.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -23,6 +24,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -219,5 +222,49 @@ class AdminInquiryControllerTest {
 
     private Cookie accessToken(Account account) {
         return new Cookie("access_token", jwtProvider.createAccessToken(account.getId(), account.getRole()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"kind", "status"})
+    @DisplayName("없는 문의 종류나 상태를 보낸 칸에 오류를 표시한다")
+    void invalidFilter(String field) throws Exception {
+        mvc.perform(get("/api/v1/admin/inquiry").param(field, "NOPE").cookie(accessToken(staff)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+            .andExpect(jsonPath("$.errors[0].field").value(field))
+            .andExpect(jsonPath("$.errors[0].message").value("값이 올바르지 않습니다."));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "WAITING", "ANSWERED"})
+    @DisplayName("같은 시각의 문의는 답변 대기에서만 작은 번호부터 나오고 조건에 맞는 문의만 센다")
+    void tiedPages(String tab) throws Exception {
+        SupportInquiry first = save(InquiryKind.AS, "첫 문의", 2);
+        SupportInquiry second = save(InquiryKind.AS, "둘째 문의", 1);
+        save(InquiryKind.GENERAL, "다른 종류", 3);
+        boolean waiting = "WAITING".equals(tab);
+        if ("ANSWERED".equals(tab)) {
+            answered(first);
+            answered(second);
+            save(InquiryKind.AS, "대기 중", 3);
+        } else if (waiting) {
+            answered(save(InquiryKind.AS, "답변 완료", 3));
+        }
+        jdbc.update("UPDATE support_inquiry SET created_at = ? WHERE id IN (?, ?)",
+            LocalDateTime.now().minusHours(2), first.getId(), second.getId());
+
+        String query = tab.isEmpty() ? "" : "&status=" + tab;
+        expectPage(query, 1, waiting ? first.getId() : second.getId());
+        expectPage(query, 2, waiting ? second.getId() : first.getId());
+    }
+
+    private void expectPage(String query, int page, Long expected) throws Exception {
+        mvc.perform(get("/api/v1/admin/inquiry?kind=AS" + query).param("size", "1").param("page", String.valueOf(page))
+                .cookie(accessToken(staff)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.page").value(page))
+            .andExpect(jsonPath("$.data.totalElements").value(2))
+            .andExpect(jsonPath("$.data.totalPages").value(2))
+            .andExpect(jsonPath("$.data.content[*].id").value(contains(expected.intValue())));
     }
 }

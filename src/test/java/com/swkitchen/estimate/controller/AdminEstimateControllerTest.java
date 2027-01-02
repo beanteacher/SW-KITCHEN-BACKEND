@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -60,6 +61,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -76,6 +78,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -296,8 +299,6 @@ class AdminEstimateControllerTest {
         mvc.perform(post("/api/v1/admin/estimate/{id}/assign", 999_999L).cookie(accessToken(y)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
-        assign(older, kim)
-            .andExpect(status().isForbidden());
     }
 
     @Test
@@ -330,9 +331,55 @@ class AdminEstimateControllerTest {
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_ASSIGNED_TO_ME"));
         detail(xs, x).andExpect(status().isOk());
         detail(xs, admin).andExpect(status().isOk());
-        mvc.perform(get("/api/v1/admin/estimate/{id}", 999_999L).cookie(accessToken(x)))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"detail", "estimate", "cancel", "staff", "file"})
+    @DisplayName("없는 견적 번호는 404, 숫자가 아닌 견적 번호는 400이다")
+    void invalidEstimateId(String action) throws Exception {
+        mvc.perform(adminRequest(action, "999999").cookie(accessToken(admin)))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_FOUND"));
+        mvc.perform(adminRequest(action, "abc").cookie(accessToken(admin)))
+            .andExpect(status().isBadRequest());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"estimate", "cancel", "assign", "staff", "file"})
+    @DisplayName("견적 처리와 첨부 열기는 비로그인 401, 고객 403이다")
+    void staffOnly(String action) throws Exception {
+        String id = (action.equals("assign") ? older : xs).getId().toString();
+        mvc.perform(adminRequest(action, id)).andExpect(status().isUnauthorized());
+        mvc.perform(adminRequest(action, id).cookie(accessToken(kim))).andExpect(status().isForbidden());
+    }
+
+    private MockHttpServletRequestBuilder adminRequest(String action, String id) {
+        String path = "/api/v1/admin/estimate/" + id;
+        return switch (action) {
+            case "detail" -> get(path);
+            case "file" -> get(path + "/file/1");
+            case "assign", "cancel" -> post(path + "/" + action);
+            case "staff" -> patch(path + "/staff").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"staffId\": %d}".formatted(y.getId()));
+            case "estimate" -> put(path + "/estimate").contentType(MediaType.APPLICATION_JSON)
+                .content(EstimateCompleteControllerTest.body(null, """
+                    [{"itemType": "CUSTOM", "itemName": "선반", "spec": "1800", "quantity": 1, "unitPrice": 150000}]
+                    """));
+            default -> throw new IllegalArgumentException(action);
+        };
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ORDERED", "CANCELED"})
+    @DisplayName("주문 완료나 취소 뒤에는 관리자가 담당자를 바꿀 수 없다")
+    void closedStaffChange(String state) throws Exception {
+        jdbc.update("UPDATE estimate_request SET status = ? WHERE id = ?", state, xs.getId());
+        em.clear();
+        Map<String, Object> before = jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", xs.getId());
+        changeStaff(xs, admin, y.getId()).andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("ESTIMATE_NOT_EDITABLE"));
+        em.flush();
+        assertThat(jdbc.queryForMap("SELECT * FROM estimate_request WHERE id = ?", xs.getId())).isEqualTo(before);
     }
 
     @Test
