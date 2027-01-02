@@ -323,6 +323,16 @@ public class ProductService {
 
     /** 남은 기존 옵션을 고치고 그 이미지를 다시 넣는다 */
     private void changeKeptOptions(Map<Long, ProductOption> kept, ProductDto.SaveRequest request) {
+        List<Long> movingIds = request.options().stream()
+            .filter(req -> req.id() != null)
+            .filter(req -> !kept.get(req.id()).getDimensions().equals(req.toDimensions()))
+            .map(ProductDto.OptionRequest::id)
+            .toList();
+        if (!movingIds.isEmpty()) {
+            // 맞바꾸는 도중 치수가 겹치지 않게 DB에서만 옮겨 버전은 최종 변경 때 한 번만 올린다
+            productRepository.moveOptionWidths(movingIds);
+        }
+
         for (ProductDto.OptionRequest req : request.options()) {
             if (req.id() == null) {
                 continue;
@@ -337,7 +347,6 @@ public class ProductService {
             saveOptionImages(option, req.imageKeys());
         }
         // 고친 옵션의 원래 치수로 새 옵션을 넣을 수 있게 고친 내용을 먼저 반영한다
-        // ponytail: 기존 옵션 둘의 치수를 맞바꾸면 반영 도중 치수 겹침으로 500 이 난다. 필요해지면 임시 치수를 거쳐 바꾼다
         productOptionRepository.flush();
     }
 

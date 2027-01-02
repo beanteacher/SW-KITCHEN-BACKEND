@@ -8,6 +8,8 @@ import org.springframework.data.domain.Pageable;
 
 public interface ProductRepositoryCustom {
 
+    void moveOptionWidths(List<Long> ids);
+
     List<ProductDto.CategoryProductCount> countByCategory();
 
     Page<Product> search(ProductDto.SearchRequest request, Pageable pageable);

@@ -39,11 +39,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -516,5 +519,102 @@ class AdminProductControllerTest {
 
     private Cookie accessToken(Role role) {
         return new Cookie("access_token", jwtProvider.createAccessToken(1L, role));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @DisplayName("제품 수정 후 기존 옵션의 번호와 상품 코드를 유지하고 버전을 한 번 올린다")
+    @CsvSource({
+        "두 옵션 맞바꿈, 1200, 900, 1500, 0",
+        "세 옵션 순환, 1200, 1500, 900, 0",
+        "새 옵션이 비운 치수 사용, 1800, 1200, 1500, 900",
+        "기존 옵션이 삭제한 치수 사용, 1200, 0, 1500, 0",
+        "치수 그대로 재고만 수정, 900, 1200, 1500, 0"
+    })
+    void changeDimensions(String scenario, int first, int second, int third, int added) throws Exception {
+        String template = """
+            {"categoryId":%d,"name":"냉장고","salesType":"STOCK","manufacturer":"우성","origin":"국산",
+             "options":[%s]}
+            """;
+        String created = create(template.formatted(fridge.getId(), String.join(",",
+            optionBody(null, 900, 1), optionBody(null, 1200, 1), optionBody(null, 1500, 1))))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        int id = JsonPath.read(created, "$.data.id");
+        em.flush();
+        em.clear();
+        List<Long> ids = optionIds(id);
+        List<String> options = new ArrayList<>();
+        int[] widths = {first, second, third};
+        for (int i = 0; i < widths.length; i++) {
+            if (widths[i] != 0) {
+                options.add(optionBody(ids.get(i), widths[i], 2));
+            }
+        }
+        if (added != 0) {
+            options.add(optionBody(null, added, 2));
+        }
+        update(id, template.formatted(fridge.getId(), String.join(",", options))).andExpect(status().isOk());
+        em.flush();
+        em.clear();
+
+        List<Long> saved = optionIds(id);
+        assertThat(saved).hasSize(options.size());
+        for (int i = 0; i < widths.length; i++) {
+            if (widths[i] == 0) {
+                assertThat(saved).doesNotContain(ids.get(i));
+            } else {
+                assertOption(ids.get(i), i + 1, widths[i], 1);
+            }
+        }
+        if (added != 0) {
+            Long newId = saved.getLast();
+            assertThat(ids).doesNotContain(newId);
+            assertOption(newId, 4, added, 0);
+        }
+    }
+
+    @Test
+    @DisplayName("기존 옵션의 깊이만 수정하면 가로와 높이는 그대로 저장된다")
+    void changeDepthOnly() throws Exception {
+        String template = """
+            {"categoryId":%d,"name":"냉장고","salesType":"STOCK","manufacturer":"우성","origin":"국산",
+             "options":[%s]}
+            """;
+        String created = create(template.formatted(fridge.getId(), optionBody(null, 900, 1)))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        int id = JsonPath.read(created, "$.data.id");
+        em.flush();
+        em.clear();
+        Long optionId = optionIds(id).getFirst();
+
+        update(id, template.formatted(fridge.getId(), optionBody(optionId, 900, 700, 1)))
+            .andExpect(status().isOk());
+        em.flush();
+        em.clear();
+
+        ProductOption saved = optionRepository.findById(optionId).orElseThrow();
+        assertThat(saved.getDimensions().spec()).isEqualTo("900*700*800");
+    }
+
+    private List<Long> optionIds(int id) {
+        return jdbc.queryForList("SELECT id FROM product_option WHERE product_id = ? ORDER BY option_no", Long.class, id);
+    }
+
+    private void assertOption(Long id, int number, int width, int version) {
+        ProductOption option = optionRepository.findById(id).orElseThrow();
+        assertThat(option.getProductCode()).isEqualTo("RFUR-00001-%02d".formatted(number));
+        assertThat(option.getDimensions().spec()).isEqualTo(width + "*600*800");
+        assertThat(option.getVersion()).isEqualTo(version);
+    }
+
+    private String optionBody(Long id, int width, int stock) {
+        return optionBody(id, width, 600, stock);
+    }
+
+    private String optionBody(Long id, int width, int depth, int stock) {
+        String existing = id == null ? "" : "\"id\":%d,\"version\":0,".formatted(id);
+        return """
+            {%s"widthMm":%d,"depthMm":%d,"heightMm":800,"listPrice":10000,
+             "discountType":"NONE","stockQty":%d,"mainImageKey":"%s"}
+            """.formatted(existing, width, depth, stock, KEY1);
     }
 }

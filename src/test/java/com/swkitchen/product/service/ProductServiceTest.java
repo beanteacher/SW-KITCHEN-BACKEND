@@ -22,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -126,10 +127,13 @@ class ProductServiceTest {
             .extracting(e -> ((AppException) e).getErrorCode()).isEqualTo(ErrorCode.CATEGORY_NOT_MIDDLE);
     }
 
-    @Test
-    @DisplayName("옵션 3개 중 마지막만 DB 규칙을 어기면 아무것도 저장되지 않고 상품 코드 번호도 되돌아간다")
-    void rollback() {
-        productService.create(request(SalesType.NEW, List.of(option(1200, DiscountType.NONE, null, null, List.of()))));
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("등록 중 마지막 옵션 저장에 실패하면 새 접두어 행이나 기존 번호 변경도 되돌아간다")
+    void rollback(boolean existingPrefix) {
+        if (existingPrefix) {
+            productService.create(request(SalesType.NEW, List.of(option(1200, DiscountType.NONE, null, null, List.of()))));
+        }
         Map<String, Integer> before = counts();
 
         // 입력 검사를 건너뛰고 서비스를 바로 불러 컬럼보다 긴 이미지 키를 넣는다
@@ -141,8 +145,12 @@ class ProductServiceTest {
             .isInstanceOf(DataIntegrityViolationException.class);
 
         assertThat(counts()).isEqualTo(before);
-        assertThat(jdbc.queryForObject("SELECT last_no FROM product_code_sequence WHERE prefix = 'RFUR'", Integer.class))
-            .isEqualTo(1);
+        if (existingPrefix) {
+            assertThat(jdbc.queryForObject("SELECT last_no FROM product_code_sequence WHERE prefix = 'RFUR'", Integer.class))
+                .isEqualTo(1);
+        } else {
+            assertThat(count("product_code_sequence")).isZero();
+        }
     }
 
     @Test
@@ -344,10 +352,13 @@ class ProductServiceTest {
 
         // 입력 검사를 건너뛰고 서비스를 바로 불러 컬럼보다 긴 이미지 키를 넣는다
         assertThatThrownBy(() -> productService.update(created.id(), request(SalesType.NEW, List.of(
+            existing(created.options().get(0), 1600, null, List.of()),
             new ProductDto.OptionRequest(null, null, null, 1700, 800, 1900, 2_000_000, DiscountType.NONE, null, null,
                 "x".repeat(101), List.of())))))
             .isInstanceOf(DataIntegrityViolationException.class);
 
+        assertThat(jdbc.queryForList("SELECT width_mm FROM product_option WHERE product_id = ? ORDER BY option_no",
+            Integer.class, created.id())).containsExactly(1200, 1500);
         assertThat(counts()).isEqualTo(before);
         assertThat(productService.getAdmin(created.id()).options())
             .extracting(ProductDto.AdminOptionResponse::productCode)
